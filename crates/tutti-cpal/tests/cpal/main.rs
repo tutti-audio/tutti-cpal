@@ -3,6 +3,7 @@
 mod events;
 mod formats;
 mod input;
+mod microphone;
 mod open;
 mod realtime;
 mod record;
