@@ -10,9 +10,9 @@
 //! Frames the input drops while the take runs shorten what follows them, and are counted.
 //!
 //! Only the take's start is placed. What follows is the input as the inlet resampled it, and
-//! the inlet's loop takes tens of seconds to learn how far apart the two devices' clocks are:
-//! until it has, a sound drifts from its place by that difference, half a millisecond for each
-//! second of the take at 500 ppm.
+//! the inlet's loop needs some seconds to learn how far apart the two devices' clocks are.
+//! Meanwhile a sound drifts from its place, for clocks 500 ppm apart by at most about a
+//! millisecond, some three seconds after the inlet starts, and then comes back.
 
 use std::error::Error;
 use std::io::{Seek, Write};
