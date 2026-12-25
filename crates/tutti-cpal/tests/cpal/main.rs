@@ -6,6 +6,7 @@ mod open;
 mod realtime;
 mod rig;
 mod routing;
+mod stall;
 mod status;
 mod stop;
 

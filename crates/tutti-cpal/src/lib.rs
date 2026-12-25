@@ -15,12 +15,14 @@ mod guard;
 mod home;
 mod output;
 mod routing;
+mod stall;
 mod status;
 
 pub use error::{OpenError, OpenErrorKind, StopError};
 pub use events::Event;
 pub use output::Output;
 pub use routing::Routing;
+pub use stall::StallTimer;
 pub use status::Status;
 
 /// The devices, hosts and stream settings in this crate's signatures.
