@@ -124,7 +124,9 @@ impl<F: Float> Output<F> {
         })
     }
 
-    /// What the callback has counted so far. Never waits.
+    /// What the callback has counted so far. Never waits: if the callback writes during every one
+    /// of its attempts to read, a call returns what the call before it read, so a reading is
+    /// never older than that.
     #[must_use]
     pub fn status(&self) -> Status {
         let stream_now =

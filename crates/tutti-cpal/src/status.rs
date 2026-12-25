@@ -26,6 +26,9 @@ pub struct Status {
     pub frames: u64,
     /// The renderer's frame after the newest callback: nothing from it on is rendered.
     pub next_frame: Frame,
+    /// The frame after the newest one of the last callback to end: every reader of the graph has
+    /// rendered all frames before it, which is what a transport's `advance` takes.
+    pub rendered: Frame,
     /// The fewest frames one callback asked for. Before the first callback, the stream's
     /// buffer size. Empty callbacks do not count.
     pub min_callback: Samples,
@@ -185,6 +188,7 @@ pub(crate) struct Counts {
     callbacks: u64,
     frames: u64,
     next_frame: u64,
+    rendered: u64,
     min_callback: u64,
     max_callback: u64,
     busy_nanos: u64,
@@ -205,6 +209,7 @@ impl Counts {
     fn before_first(frame: u64, buffer: usize) -> Self {
         Self {
             next_frame: frame,
+            rendered: frame,
             min_callback: buffer as u64,
             max_callback: buffer as u64,
             latency_nanos: NONE,
@@ -297,6 +302,7 @@ impl Tally {
         counts.busy_nanos = counts.busy_nanos.saturating_add(nanos(took));
         counts.clipped = counts.clipped.saturating_add(clipped);
         counts.unrouted = counts.unrouted.saturating_add(unrouted);
+        counts.rendered = counts.next_frame;
         if frames > 0 {
             let budget = frames as f64 / self.rate.get();
             let load = took.as_secs_f64() / budget;
@@ -329,6 +335,7 @@ impl Readings {
             callbacks: counts.callbacks,
             frames: counts.frames,
             next_frame: Frame::new(counts.next_frame),
+            rendered: Frame::new(counts.rendered),
             min_callback: Samples::new(counts.min_callback as usize),
             max_callback: Samples::new(counts.max_callback as usize),
             busy: Duration::from_nanos(counts.busy_nanos),
@@ -463,6 +470,19 @@ mod tests {
         // Read after the frame was heard.
         let status = read(&readings, 540, now);
         assert_eq!(status.instant_of(Frame::new(1000)), Some(now - ms(10)));
+    }
+
+    #[test]
+    fn frames_count_as_rendered_when_their_callback_ends() {
+        let (mut tally, readings) = tally(RATE, 1000, 480);
+        let now = Instant::now();
+        assert_eq!(read(&readings, 0, now).rendered, Frame::new(1000));
+        tally.start(1000, 480, None);
+        let status = read(&readings, 0, now);
+        assert_eq!(status.rendered, Frame::new(1000));
+        assert_eq!(status.next_frame, Frame::new(1480));
+        tally.finish(480, Duration::ZERO, 0, 0);
+        assert_eq!(read(&readings, 0, now).rendered, Frame::new(1480));
     }
 
     #[test]
