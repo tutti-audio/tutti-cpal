@@ -9,7 +9,7 @@ that is not the graph's is refused. `Input::open` feeds a device into an inlet o
 Which device to open, and what to do when it goes, is the app's.
 
 The `sine`, `microphone` and `unplug` examples show the three together with a graph, and
-`transport` a metronome under a transport.
+`transport` a metronome under a transport and `record` a take from a device into a file.
 
 ## License
 

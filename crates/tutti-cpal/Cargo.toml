@@ -52,6 +52,8 @@ web-time = { workspace = true }
 tutti-nodes-oscillator = { workspace = true }
 tutti-nodes-gain = { workspace = true }
 tutti-units = { workspace = true }
+tutti-nodes-tap = { workspace = true }
+tutti-wav = { workspace = true }
 tutti-nodes-metronome = { workspace = true }
 tutti-timeline = { workspace = true }
 tutti-tempo = { workspace = true }

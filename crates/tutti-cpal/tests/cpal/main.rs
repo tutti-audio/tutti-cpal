@@ -5,6 +5,7 @@ mod formats;
 mod input;
 mod open;
 mod realtime;
+mod record;
 mod rig;
 mod routing;
 mod stall;
