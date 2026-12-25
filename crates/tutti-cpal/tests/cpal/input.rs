@@ -210,13 +210,9 @@ fn each_refusal_gives_the_writer_back() {
     assert_eq!(mic.render(1), [vec![0.25]]);
 }
 
-#[test]
-fn the_writer_that_comes_back_feeds_the_same_inlet() {
-    let (mut mic, writer) = inlet(ChannelMap::MONO, 64);
-    let fake = Fake::new();
-    let input = open(&fake, 1, SampleFormat::F32, &[0], writer);
-    fake.keep_callbacks();
-    capture(&fake, &[0.25_f32]);
+/// Stops `input`, the callbacks `fake` was told to keep dropped on another thread once the
+/// stream is gone.
+fn stop(input: Input<f32>, fake: &Fake) -> InletWriter<f32> {
     let handle = fake.clone();
     let backend = std::thread::spawn(move || {
         while handle.opened().is_some() {
@@ -226,6 +222,17 @@ fn the_writer_that_comes_back_feeds_the_same_inlet() {
     });
     let writer = input.stop().unwrap();
     backend.join().unwrap();
+    writer
+}
+
+#[test]
+fn the_writer_that_comes_back_feeds_the_same_inlet() {
+    let (mut mic, writer) = inlet(ChannelMap::MONO, 64);
+    let fake = Fake::new();
+    let input = open(&fake, 1, SampleFormat::F32, &[0], writer);
+    fake.keep_callbacks();
+    capture(&fake, &[0.25_f32]);
+    let writer = stop(input, &fake);
 
     let fake = Fake::new();
     let _input = open(&fake, 1, SampleFormat::F32, &[0], writer);
@@ -269,4 +276,25 @@ fn a_device_frame_has_the_number_the_inlet_counts_past_a_drop() {
     assert_eq!(status.accepted_frame(Frame::new(600)), Some(500));
     assert_eq!(status.accepted_frame(Frame::new(609)), Some(509));
     assert_eq!(status.accepted_frame(Frame::new(610)), None);
+}
+
+#[test]
+fn a_device_frame_counts_on_from_an_earlier_stream_of_the_writer() {
+    let (mut mic, writer) = inlet(ChannelMap::MONO, 100);
+    let fake = Fake::new();
+    let input = open(&fake, 1, SampleFormat::F32, &[0], writer);
+    fake.keep_callbacks();
+    // 100 of these fit, and 20 are dropped.
+    capture(&fake, &[0.25_f32; 120]);
+    let writer = stop(input, &fake);
+
+    assert_eq!(writer.accepted(), 100);
+    mic.render(100);
+    let fake = Fake::new();
+    let input = open(&fake, 1, SampleFormat::F32, &[0], writer);
+    capture(&fake, &[0.5_f32; 10]);
+    let status = input.status();
+    assert_eq!(status.accepted_frame(Frame::new(0)), Some(100));
+    assert_eq!(status.accepted_frame(Frame::new(9)), Some(109));
+    assert_eq!(status.accepted_frame(Frame::new(10)), None);
 }

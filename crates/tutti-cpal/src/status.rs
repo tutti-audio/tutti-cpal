@@ -122,6 +122,8 @@ pub struct InputStatus {
     done: u64,
     /// The end of the newest callback that dropped frames.
     drop_end: u64,
+    /// The frames the writer had accepted when this stream took it.
+    pub(crate) before: u64,
 }
 
 impl InputStatus {
@@ -141,15 +143,14 @@ impl InputStatus {
 
     /// The number the inlet knows device frame `frame` by, which is what an
     /// [`InletPosition`](tutti_nodes_inlet::InletPosition)'s `input` counts: the frames its
-    /// writer accepted before it. It counts this stream's frames; a writer that fed an earlier
-    /// stream carries on from that stream's `frames - dropped`.
+    /// writer accepted before it, those from before this stream opened included.
     ///
     /// `None` for a frame whose callback has not ended, and for one in or before the newest
     /// callback that dropped frames, whose number this reading cannot tell.
     #[must_use]
     pub fn accepted_frame(&self, frame: Frame) -> Option<u64> {
         let frame = frame.get();
-        (self.drop_end <= frame && frame < self.done).then(|| frame - self.dropped)
+        (self.drop_end <= frame && frame < self.done).then(|| self.before + frame - self.dropped)
     }
 }
 
@@ -459,6 +460,7 @@ impl Readings<InputCounts> {
             captured,
             done: counts.done,
             drop_end: counts.drop_end,
+            before: 0,
         }
     }
 }

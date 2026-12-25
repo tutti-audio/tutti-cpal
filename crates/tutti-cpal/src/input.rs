@@ -40,6 +40,8 @@ pub struct Input<F: Float> {
     home: Home<Capture<F>>,
     readings: Readings<InputCounts>,
     events: Events,
+    /// The frames the writer had accepted when the stream took it.
+    before: u64,
 }
 
 impl<F: Float> core::fmt::Debug for Input<F> {
@@ -106,6 +108,7 @@ impl<F: Float> Input<F> {
             Err(_) => return Err(OpenError::new(OpenErrorKind::Format(format), writer)),
         };
         let (tally, readings) = status::input_tally(rate);
+        let before = writer.accepted();
         let capture = Capture {
             writer,
             channels: channels.to_vec(),
@@ -123,6 +126,7 @@ impl<F: Float> Input<F> {
             home,
             readings,
             events,
+            before,
         })
     }
 
@@ -154,6 +158,7 @@ impl<F: Float> Input<F> {
         let mut status = self.readings.read(stream_now, Instant::now());
         status.xruns = self.events.xruns();
         status.events_lost = self.events.events_lost();
+        status.before = self.before;
         status
     }
 
