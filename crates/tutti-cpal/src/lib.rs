@@ -13,10 +13,12 @@ mod format;
 mod home;
 mod output;
 mod routing;
+mod status;
 
 pub use error::{OpenError, OpenErrorKind};
 pub use output::Output;
 pub use routing::Routing;
+pub use status::Status;
 
 /// The devices, hosts and stream settings in this crate's signatures.
 pub use cpal;
@@ -24,3 +26,5 @@ pub use cpal;
 pub use tutti_buffers;
 /// The `Renderer`, node keys and units in this crate's signatures.
 pub use tutti_graph;
+/// The `Instant` in this crate's signatures.
+pub use web_time;

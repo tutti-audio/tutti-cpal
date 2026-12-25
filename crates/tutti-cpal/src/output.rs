@@ -3,10 +3,14 @@
 use crate::format::{DeviceSample, WithSample, with_format};
 use crate::home::{self, Home, Lodging};
 use crate::routing::Connection;
+use crate::status::{self, Readings, Status, Tally};
 use crate::{OpenError, OpenErrorKind, Routing};
 use cpal::traits::{DeviceTrait, StreamTrait};
+use std::time::Duration;
 use tutti_buffers::Sample;
 use tutti_graph::{Float, RenderMode, Renderer, Samples};
+use tutti_rt_scope::RealtimeScope;
+use web_time::Instant;
 
 /// A graph playing on an output device. Dropping it stops the stream and frees the renderer on
 /// the dropping thread, waiting for the backend to end its thread, which some devices take
@@ -22,6 +26,7 @@ pub struct Output<F: Float> {
     stream: cpal::Stream,
     // The renderer comes back here, and is freed with `Output`.
     _home: Home<Render<F>>,
+    readings: Readings,
 }
 
 impl<F: Float> core::fmt::Debug for Output<F> {
@@ -78,10 +83,17 @@ impl<F: Float> Output<F> {
             }
             Err(_) => return Err(OpenError::new(OpenErrorKind::Format(format), renderer)),
         };
+        // What a callback is expected to ask for, until one has.
+        let buffer = match (stream.buffer_size(), config.buffer_size) {
+            (Ok(frames), _) | (Err(_), cpal::BufferSize::Fixed(frames)) => frames as usize,
+            (Err(_), cpal::BufferSize::Default) => graph.max_block().samples().get(),
+        };
+        let (tally, readings) = status::tally(rate, renderer.frames_rendered(), buffer);
         let render = Render {
             renderer,
             connections,
             width: usize::from(config.channels),
+            tally,
         };
         if let Err(render) = home.send(render) {
             // A backend that took the callback and dropped it has no stream to speak of.
@@ -94,7 +106,16 @@ impl<F: Float> Output<F> {
         Ok(Self {
             stream,
             _home: home,
+            readings,
         })
+    }
+
+    /// What the callback has counted so far. Never waits.
+    #[must_use]
+    pub fn status(&self) -> Status {
+        let stream_now =
+            Duration::from_nanos(u64::try_from(self.stream.now().as_nanos()).unwrap_or(u64::MAX));
+        self.readings.read(stream_now, Instant::now())
     }
 
     /// Starts or resumes the callback.
@@ -122,23 +143,51 @@ struct Render<F: Float> {
     connections: Vec<Connection>,
     /// Device channels in a frame.
     width: usize,
+    tally: Tally,
 }
 
 impl<F: Float> Render<F> {
-    fn render<D: DeviceSample>(&mut self, data: &mut [D]) {
+    fn render<D: DeviceSample>(&mut self, data: &mut [D], info: &cpal::OutputCallbackInfo) {
+        let began = Instant::now();
         let Self {
             renderer,
             connections,
             width,
+            tally,
         } = self;
         let width = (*width).max(1);
         let frames = data.len() / width;
+        let at = info.timestamp();
+        // A playback time before the callback's own is no time.
+        let timing = at
+            .playback
+            .checked_duration_since(at.callback)
+            .map(|latency| {
+                let playback = at.playback.as_nanos();
+                let playback = Duration::from_nanos(u64::try_from(playback).unwrap_or(u64::MAX));
+                (latency, playback)
+            });
+        // Before anything renders, so that a reading never names a frame already claimed.
+        tally.start(renderer.frames_rendered(), frames, timing);
+
+        let largest = renderer.config().max_block().samples().get();
+        let mut clipped = 0;
+        // Blocks in which every connection found its channel.
+        let mut complete = 0;
+        let (mut block_at, mut found) = (None, 0);
         renderer.render(Samples::new(frames), |offset, key, planes| {
+            if block_at != Some(offset) {
+                (block_at, found) = (Some(offset), 0);
+            }
             let block = &mut data[offset.get() * width..];
             for connection in connections.iter().filter(|c| c.key == key) {
                 let Some(plane) = planes.get_plane(connection.from) else {
                     continue;
                 };
+                found += 1;
+                if found == connections.len() {
+                    complete += 1;
+                }
                 let slots = block
                     .iter_mut()
                     .skip(usize::from(connection.to))
@@ -146,11 +195,17 @@ impl<F: Float> Render<F> {
                 for (slot, &value) in slots.zip(plane) {
                     let mut converted = [<D::Tutti as Sample>::SILENCE];
                     // The two slices are of one value each, so this does not fail.
-                    let _ = tutti_buffers::convert(&[value], &mut converted);
+                    clipped += tutti_buffers::convert(&[value], &mut converted).unwrap_or(0);
                     *slot = D::from_tutti(converted[0]);
                 }
             }
         });
+        let unrouted = if connections.is_empty() {
+            0
+        } else {
+            frames.div_ceil(largest) as u64 - complete
+        };
+        tally.finish(frames, began.elapsed(), clipped, unrouted);
     }
 }
 
@@ -168,10 +223,11 @@ impl<F: Float> WithSample for Build<'_, F> {
         let mut lodging = self.lodging;
         self.device.build_output_stream::<D, _, _>(
             self.config,
-            move |data: &mut [D], _: &cpal::OutputCallbackInfo| {
+            move |data: &mut [D], info: &cpal::OutputCallbackInfo| {
+                let _scope = RealtimeScope::enter();
                 data.fill(D::silence());
                 if let Some(render) = lodging.get() {
-                    render.render(data);
+                    render.render(data, info);
                 }
             },
             |_| {},

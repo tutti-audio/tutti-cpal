@@ -1,0 +1,332 @@
+//! What the output callback has counted, read from the control side as one reading.
+
+use bytemuck::{Pod, Zeroable};
+use std::cell::Cell;
+use std::time::Duration;
+use tutti_graph::{Frame, SampleRate, Samples};
+use tutti_rt_seqlock::{SeqLockReader, SeqLockWriter};
+use web_time::Instant;
+
+/// One reading of an output's callback. Counts run since [`open`](crate::Output::open) and
+/// nothing is ever reset, so an app takes the difference of two readings for any stretch.
+///
+/// `callbacks`, `frames`, `next_frame`, the callback sizes and the times are those of the newest
+/// callback as it starts; `busy`, `peak_load`, `over_budget`, `clipped` and `unrouted` are
+/// added to as a callback ends.
+///
+/// The frames named here are frames of the graph's outputs, counted by the renderer: a frame
+/// rendered before the graph's first commit arrives is not counted.
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub struct Status {
+    /// Callbacks started.
+    pub callbacks: u64,
+    /// Device frames those callbacks were asked for.
+    pub frames: u64,
+    /// The renderer's frame after the newest callback: nothing from it on is rendered.
+    pub next_frame: Frame,
+    /// The fewest frames one callback asked for. Before the first callback, the stream's
+    /// buffer size. Empty callbacks do not count.
+    pub min_callback: Samples,
+    /// The most frames one callback asked for. Before the first callback, the stream's buffer
+    /// size.
+    pub max_callback: Samples,
+    /// Time spent inside the callback.
+    pub busy: Duration,
+    /// The largest of one callback's time divided by the time its frames last.
+    pub peak_load: f32,
+    /// Callbacks that took longer than their frames last.
+    pub over_budget: u64,
+    /// Samples clipped on the way to an integer device format.
+    pub clipped: u64,
+    /// Blocks in which a routed graph output or channel did not exist, and so played silence.
+    pub unrouted: u64,
+    /// From the callback to the converter, as the backend reported it for the newest callback;
+    /// `None` when it states a playback time before the callback's.
+    pub latency: Option<Duration>,
+    rate: SampleRate,
+    /// A frame and when it is heard, from the newest callback with a playback time.
+    heard: Option<(Frame, Instant)>,
+}
+
+impl Status {
+    /// The first frame a transport change can still land on: [`next_frame`](Self::next_frame),
+    /// plus the graph's output latency, plus one largest callback as lead.
+    ///
+    /// The lead covers one more callback starting between this reading and the change reaching
+    /// the graph. It does not cover a control thread that is kept from publishing for longer
+    /// than one callback lasts (1.3 ms at 64 frames), nor a backend that asks for several
+    /// buffers at once, as some do when they start: an app adds frames of its own where it
+    /// needs more, and a node counts a change that arrives late. The device's latency is not
+    /// part of it: it delays when a frame is heard, not when it is rendered.
+    #[must_use]
+    pub fn earliest_frame(&self, graph_latency: Samples) -> Frame {
+        Frame::new(
+            self.next_frame
+                .get()
+                .saturating_add(graph_latency.get() as u64)
+                .saturating_add(self.max_callback.get() as u64),
+        )
+    }
+
+    /// When `frame` is heard, taken on from the newest timed callback at the stream's rate, or
+    /// `None` before the first one and for a time `Instant` cannot hold.
+    ///
+    /// A stalled stream does not move this on: a frame far past `next_frame` is a guess.
+    #[must_use]
+    pub fn instant_of(&self, frame: Frame) -> Option<Instant> {
+        let (anchor, at) = self.heard?;
+        let apart = self.time_of(frame.get().abs_diff(anchor.get()));
+        if frame >= anchor {
+            at.checked_add(apart)
+        } else {
+            at.checked_sub(apart)
+        }
+    }
+
+    /// The frame heard at `at`, to the nearest frame, by the same rule as
+    /// [`instant_of`](Self::instant_of); `None` also for a time before frame 0 is heard.
+    #[must_use]
+    pub fn frame_at(&self, at: Instant) -> Option<Frame> {
+        let (anchor, heard) = self.heard?;
+        let frames = |apart: Duration| (apart.as_secs_f64() * self.rate.get()).round() as u64;
+        let frame = match at.checked_duration_since(heard) {
+            Some(after) => anchor.get().checked_add(frames(after))?,
+            None => anchor.get().checked_sub(frames(heard.duration_since(at)))?,
+        };
+        Some(Frame::new(frame))
+    }
+
+    fn time_of(&self, frames: u64) -> Duration {
+        Duration::from_secs_f64(frames as f64 / self.rate.get())
+    }
+}
+
+/// No value: no latency, or no timed callback yet.
+const NONE: u64 = u64::MAX;
+
+/// What the callback publishes: words only, so that it crosses the seqlock as it is.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Counts {
+    callbacks: u64,
+    frames: u64,
+    next_frame: u64,
+    min_callback: u64,
+    max_callback: u64,
+    busy_nanos: u64,
+    peak_load: f64,
+    over_budget: u64,
+    clipped: u64,
+    unrouted: u64,
+    latency_nanos: u64,
+    /// The first frame of the newest timed callback, and when it is heard on the stream's
+    /// clock; `playback_nanos` is `NONE` before one.
+    timed_frame: u64,
+    playback_nanos: u64,
+}
+
+impl Counts {
+    /// The counts of a stream that has not called back: the renderer is at `frame` and the
+    /// stream's buffer is `buffer` frames.
+    fn before_first(frame: u64, buffer: usize) -> Self {
+        Self {
+            next_frame: frame,
+            min_callback: buffer as u64,
+            max_callback: buffer as u64,
+            latency_nanos: NONE,
+            playback_nanos: NONE,
+            ..Self::zeroed()
+        }
+    }
+}
+
+/// The callback's side: the counts it adds to and the cell it publishes them in.
+pub(crate) struct Tally {
+    counts: Counts,
+    cell: SeqLockWriter<Counts>,
+    rate: SampleRate,
+}
+
+/// The control side's end of the cell.
+pub(crate) struct Readings {
+    cell: SeqLockReader<Counts>,
+    /// The newest reading taken, for one the writer overlaps.
+    last: Cell<Counts>,
+    rate: SampleRate,
+}
+
+/// A tally and its readings, for a renderer at `frame` in a stream of `buffer` frames.
+pub(crate) fn tally(rate: SampleRate, frame: u64, buffer: usize) -> (Tally, Readings) {
+    let counts = Counts::before_first(frame, buffer);
+    let mut cell = SeqLockWriter::new();
+    cell.write(counts);
+    let readings = Readings {
+        cell: cell.reader(),
+        last: Cell::new(counts),
+        rate,
+    };
+    (Tally { counts, cell, rate }, readings)
+}
+
+impl Tally {
+    /// A callback for `frames` frames starts, the renderer being at `frame`, `latency` before
+    /// it is heard at `playback` on the stream's clock; `None` when the backend states a
+    /// playback time before the callback's. Publishes before anything renders.
+    pub(crate) fn start(
+        &mut self,
+        frame: u64,
+        frames: usize,
+        timing: Option<(Duration, Duration)>,
+    ) {
+        let counts = &mut self.counts;
+        let size = frames as u64;
+        if size > 0 {
+            if counts.frames == 0 {
+                counts.min_callback = size;
+                counts.max_callback = size;
+            } else {
+                counts.min_callback = counts.min_callback.min(size);
+                counts.max_callback = counts.max_callback.max(size);
+            }
+        }
+        counts.callbacks += 1;
+        counts.frames += size;
+        counts.next_frame = frame + size;
+        counts.latency_nanos = NONE;
+        if let Some((latency, playback)) = timing {
+            counts.latency_nanos = nanos(latency);
+            counts.timed_frame = frame;
+            counts.playback_nanos = nanos(playback);
+        }
+        self.cell.write(*counts);
+    }
+
+    /// The callback ends, having taken `took` for its `frames` frames.
+    pub(crate) fn finish(&mut self, frames: usize, took: Duration, clipped: u64, unrouted: u64) {
+        let counts = &mut self.counts;
+        counts.busy_nanos = counts.busy_nanos.saturating_add(nanos(took));
+        counts.clipped = counts.clipped.saturating_add(clipped);
+        counts.unrouted = counts.unrouted.saturating_add(unrouted);
+        if frames > 0 {
+            let budget = frames as f64 / self.rate.get();
+            let load = took.as_secs_f64() / budget;
+            counts.peak_load = counts.peak_load.max(load);
+            counts.over_budget += u64::from(load > 1.0);
+        }
+        self.cell.write(*counts);
+    }
+}
+
+fn nanos(duration: Duration) -> u64 {
+    // Short of `NONE`, five centuries in.
+    u64::try_from(duration.as_nanos())
+        .unwrap_or(NONE - 1)
+        .min(NONE - 1)
+}
+
+impl Readings {
+    /// The newest reading, with the stream's clock reading `stream_now` at `now`. Never waits.
+    pub(crate) fn read(&self, stream_now: Duration, now: Instant) -> Status {
+        if let Some(counts) = self.cell.read() {
+            self.last.set(counts);
+        }
+        status(self.last.get(), self.rate, stream_now, now)
+    }
+}
+
+fn status(counts: Counts, rate: SampleRate, stream_now: Duration, now: Instant) -> Status {
+    let heard = (counts.playback_nanos != NONE)
+        .then(|| Duration::from_nanos(counts.playback_nanos))
+        .and_then(|playback| match playback.checked_sub(stream_now) {
+            Some(ahead) => now.checked_add(ahead),
+            None => now.checked_sub(stream_now - playback),
+        })
+        .map(|at| (Frame::new(counts.timed_frame), at));
+    Status {
+        callbacks: counts.callbacks,
+        frames: counts.frames,
+        next_frame: Frame::new(counts.next_frame),
+        min_callback: Samples::new(counts.min_callback as usize),
+        max_callback: Samples::new(counts.max_callback as usize),
+        busy: Duration::from_nanos(counts.busy_nanos),
+        peak_load: counts.peak_load as f32,
+        over_budget: counts.over_budget,
+        clipped: counts.clipped,
+        unrouted: counts.unrouted,
+        latency: (counts.latency_nanos != NONE).then(|| Duration::from_nanos(counts.latency_nanos)),
+        rate,
+        heard,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The arithmetic of times and load, over constructed times.
+
+    use super::*;
+
+    const RATE: SampleRate = SampleRate::HZ_48000;
+
+    fn read(readings: &Readings, stream_now: u64, now: Instant) -> Status {
+        readings.read(Duration::from_millis(stream_now), now)
+    }
+
+    #[test]
+    fn a_frame_is_heard_at_its_distance_from_the_timed_one() {
+        let (mut tally, readings) = tally(RATE, 1000, 480);
+        let now = Instant::now();
+        let status = read(&readings, 0, now);
+        assert_eq!(status.instant_of(Frame::new(1000)), None);
+        assert_eq!(status.frame_at(now), None);
+        assert_eq!(status.latency, None);
+
+        // Frame 1000 is heard at 530 ms on the stream's clock, 30 ms after the callback.
+        let timing = (Duration::from_millis(30), Duration::from_millis(530));
+        tally.start(1000, 480, Some(timing));
+        // Read when the stream's clock is at 510 ms: 20 ms before the frame is heard.
+        let status = read(&readings, 510, now);
+        let ms = Duration::from_millis;
+        assert_eq!(status.latency, Some(ms(30)));
+        assert_eq!(status.instant_of(Frame::new(1000)), Some(now + ms(20)));
+        assert_eq!(status.instant_of(Frame::new(1480)), Some(now + ms(30)));
+        assert_eq!(status.instant_of(Frame::new(520)), Some(now + ms(10)));
+        assert_eq!(status.frame_at(now + ms(20)), Some(Frame::new(1000)));
+        assert_eq!(status.frame_at(now + ms(30)), Some(Frame::new(1480)));
+        assert_eq!(status.frame_at(now), Some(Frame::new(40)));
+        // Before frame 0.
+        assert_eq!(status.frame_at(now - ms(5)), None);
+        // Read after the frame was heard.
+        let status = read(&readings, 540, now);
+        assert_eq!(status.instant_of(Frame::new(1000)), Some(now - ms(10)));
+    }
+
+    #[test]
+    fn a_callback_with_no_usable_time_states_no_latency_and_keeps_the_last_time() {
+        let (mut tally, readings) = tally(RATE, 0, 480);
+        let now = Instant::now();
+        let ms = Duration::from_millis;
+        tally.start(0, 480, Some((ms(10), ms(100))));
+        tally.start(480, 480, None);
+        let status = read(&readings, 100, now);
+        assert_eq!(status.latency, None);
+        assert_eq!(status.instant_of(Frame::new(480)), Some(now + ms(10)));
+    }
+
+    #[test]
+    fn load_is_the_time_taken_over_the_time_the_frames_last() {
+        let (mut tally, readings) = tally(RATE, 0, 480);
+        let now = Instant::now();
+        let ms = Duration::from_millis;
+        // 480 frames last 10 ms.
+        tally.finish(480, ms(4), 0, 0);
+        tally.finish(480, ms(15), 2, 1);
+        tally.finish(480, ms(10), 1, 0);
+        let status = read(&readings, 0, now);
+        assert_eq!(status.busy, ms(29));
+        assert_eq!(status.peak_load, 1.5);
+        assert_eq!(status.over_budget, 1);
+        assert_eq!(status.clipped, 3);
+        assert_eq!(status.unrouted, 1);
+    }
+}

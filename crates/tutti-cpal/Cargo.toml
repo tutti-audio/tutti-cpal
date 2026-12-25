@@ -35,6 +35,12 @@ tutti-graph = { workspace = true }
 # The one conversion between sample formats.
 tutti-buffers = { workspace = true }
 thiserror = { workspace = true }
+# The callback runs inside a `RealtimeScope`.
+tutti-rt-scope = { workspace = true }
+# The one reading of the callback's counts.
+tutti-rt-seqlock = { workspace = true }
+bytemuck = { workspace = true }
+web-time = { workspace = true }
 
 [dev-dependencies]
 tutti-cpal-testing = { path = "../../testing/tutti-cpal-testing" }

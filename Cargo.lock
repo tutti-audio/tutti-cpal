@@ -1475,11 +1475,15 @@ name = "tutti-cpal"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
+ "bytemuck",
  "cpal",
  "thiserror 2.0.24",
  "tutti-buffers",
  "tutti-cpal-testing",
  "tutti-graph",
+ "tutti-rt-scope",
+ "tutti-rt-seqlock",
+ "web-time",
 ]
 
 [[package]]

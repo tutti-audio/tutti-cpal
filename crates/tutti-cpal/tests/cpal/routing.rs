@@ -14,7 +14,7 @@ fn a_connection_names_both_channels_and_the_rest_of_the_device_is_silent() {
         .connect(speaker(), 0, 2)
         .connect(speaker(), 1, 0);
     let rig = play(ChannelMap::STEREO, ramp(), 4, SampleFormat::F32, routing);
-    // What a device's buffer held before does not stay.
+    // Nothing of what was in the device's buffer before stays.
     let mut buffer = [9.0_f32; 3 * 4];
     rig.call(&mut buffer);
     let step = 1.0 / 1_048_576.0;

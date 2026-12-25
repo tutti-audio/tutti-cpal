@@ -14,6 +14,14 @@ repository = "https://github.com/tutti-audio/tutti-cpal"
 # crates.io. The crates of one repository share one revision.
 tutti-graph = { git = "https://github.com/tutti-audio/tutti-graph", rev = "02216dd26c4b260d10d91764e73a8aa419f7e9da", version = "0.1.0" }
 tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "5ba5af1729552df9b686dbcba6433aa4e1d9e856", version = "0.1.0", default-features = false }
+# The callback is marked as realtime code.
+tutti-rt-scope = { git = "https://github.com/tutti-audio/tutti-rt", rev = "ce1b7eaa24a8c130eb4c9379bbd4d802224ac524", version = "0.1.0" }
+# The seqlock the callback's counts cross in.
+tutti-rt-seqlock = { git = "https://github.com/tutti-audio/tutti-rt", rev = "ce1b7eaa24a8c130eb4c9379bbd4d802224ac524", version = "0.1.0" }
+# The words of a `Status`, which cross the seqlock as they are.
+bytemuck = { version = "1.16", features = ["derive"] }
+# The `Instant` of a `Status`, which works on the web too.
+web-time = "1.1"
 # The sound card.
 cpal = { version = "0.18.2", default-features = false }
 # The `Error` derive.
