@@ -1,4 +1,4 @@
-//! Why a stream did not open.
+//! Why a stream did not open, or did not give back what it ran.
 
 use cpal::SampleFormat;
 use tutti_graph::SampleRate;
@@ -49,6 +49,19 @@ impl<T> std::error::Error for OpenError<T> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         std::error::Error::source(&self.kind)
     }
+}
+
+/// Why [`stop`](crate::Output::stop) did not give back what was passed to `open`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum StopError {
+    /// The callback panicked. What it ran may be half changed, and is dropped by `stop`.
+    #[error("the callback panicked")]
+    Panicked,
+    /// The backend did not drop the callback in the time `stop` waits, so what it ran is still
+    /// with the backend.
+    #[error("the backend did not drop the stream's callback")]
+    NotReturned,
 }
 
 /// What was wrong with an open.

@@ -9,13 +9,16 @@ compile_error!(
 );
 
 mod error;
+mod events;
 mod format;
+mod guard;
 mod home;
 mod output;
 mod routing;
 mod status;
 
-pub use error::{OpenError, OpenErrorKind};
+pub use error::{OpenError, OpenErrorKind, StopError};
+pub use events::Event;
 pub use output::Output;
 pub use routing::Routing;
 pub use status::Status;

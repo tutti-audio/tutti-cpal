@@ -11,8 +11,8 @@
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
-/// How long to wait for a backend to drop the callback of a stream that has been dropped. Past
-/// it the state stays with the backend.
+/// How long to wait for a backend to drop the callback of a stream that has been dropped. The
+/// docs of `Output` and `Output::stop` state it.
 #[cfg(not(target_arch = "wasm32"))]
 const WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -22,6 +22,8 @@ pub(crate) struct Home<S> {
     back: Receiver<S>,
     /// Whether the state is with the callback.
     out: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    wait: std::time::Duration,
 }
 
 /// The callback's end, which it owns.
@@ -38,6 +40,8 @@ pub(crate) fn channel<S>() -> (Home<S>, Lodging<S>) {
         to_callback,
         back,
         out: false,
+        #[cfg(not(target_arch = "wasm32"))]
+        wait: WAIT,
     };
     let lodging = Lodging {
         state: None,
@@ -62,7 +66,7 @@ impl<S> Home<S> {
             return None;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        let state = self.back.recv_timeout(WAIT);
+        let state = self.back.recv_timeout(self.wait);
         // The web has one thread, which cannot wait, and no clock to wait by.
         #[cfg(target_arch = "wasm32")]
         let state = self.back.try_recv();
@@ -98,5 +102,30 @@ impl<S> Drop for Lodging<S> {
             // stream, and so this, before it.
             let _ = self.back.try_send(state);
         }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_callback_that_is_kept_past_the_wait_gives_no_state() {
+        let (mut home, mut lodging) = channel();
+        home.send(7).unwrap();
+        assert_eq!(lodging.get(), Some(&mut 7));
+        home.wait = std::time::Duration::ZERO;
+        assert_eq!(home.take(), None);
+        // It does not wait for it a second time.
+        drop(lodging);
+        assert_eq!(home.take(), None);
+    }
+
+    #[test]
+    fn a_state_no_callback_has_taken_comes_back() {
+        let (mut home, lodging) = channel();
+        home.send(7).unwrap();
+        drop(lodging);
+        assert_eq!(home.take(), Some(7));
     }
 }

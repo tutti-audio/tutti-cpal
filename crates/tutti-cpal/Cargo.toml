@@ -35,6 +35,9 @@ tutti-graph = { workspace = true }
 # The one conversion between sample formats.
 tutti-buffers = { workspace = true }
 thiserror = { workspace = true }
+# The fuse that keeps a panicked callback from being entered again.
+tutti-rt-panic = { workspace = true }
+tutti-rt-metrics = { workspace = true }
 # The callback runs inside a `RealtimeScope`.
 tutti-rt-scope = { workspace = true }
 # The one reading of the callback's counts.

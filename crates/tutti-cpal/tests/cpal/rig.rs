@@ -115,8 +115,19 @@ pub(crate) fn play(
     format: SampleFormat,
     routing: Routing,
 ) -> Rig {
+    play_on(Fake::new(), map, signal, channels, format, routing)
+}
+
+/// As [`play`], on `fake`.
+pub(crate) fn play_on(
+    fake: Fake,
+    map: ChannelMap,
+    signal: Signal,
+    channels: u16,
+    format: SampleFormat,
+    routing: Routing,
+) -> Rig {
     let (renderer, graph) = graph(map, signal, RenderMode::Realtime);
-    let fake = Fake::new();
     let output = Output::open(&fake.device(), config(channels), format, routing, renderer).unwrap();
     output.play().unwrap();
     Rig {

@@ -1,11 +1,14 @@
 //! A graph playing on an output device.
 
+use crate::events::{self, Events, Report};
 use crate::format::{DeviceSample, WithSample, with_format};
+use crate::guard::Guard;
 use crate::home::{self, Home, Lodging};
 use crate::routing::Connection;
 use crate::status::{self, Readings, Status, Tally};
-use crate::{OpenError, OpenErrorKind, Routing};
+use crate::{Event, OpenError, OpenErrorKind, Routing, StopError};
 use cpal::traits::{DeviceTrait, StreamTrait};
+use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 use tutti_buffers::Sample;
 use tutti_graph::{Float, RenderMode, Renderer, Samples};
@@ -13,8 +16,14 @@ use tutti_rt_scope::RealtimeScope;
 use web_time::Instant;
 
 /// A graph playing on an output device. Dropping it stops the stream and frees the renderer on
-/// the dropping thread, waiting for the backend to end its thread, which some devices take
-/// seconds over.
+/// the dropping thread.
+///
+/// The drop waits for the backend to end its thread and drop the stream's callback, which some
+/// devices take seconds over, for at most five seconds. Past that the renderer stays with the
+/// backend, which frees it on its own thread if it drops the callback later; until it does, a
+/// drop of the [`Graph`](tutti_graph::Graph) waits for its workers. On the web a drop does not
+/// wait, and cpal's WebAudio backend keeps the callback of a closed stream, and the renderer
+/// with it.
 ///
 /// The stream's callback renders the graph straight into the device's buffer, however long it
 /// is: the renderer cuts it into blocks of at most the graph's largest. Each callback first
@@ -25,8 +34,9 @@ pub struct Output<F: Float> {
     // First: the stream's callback goes before the channels it sends through.
     stream: cpal::Stream,
     // The renderer comes back here, and is freed with `Output`.
-    _home: Home<Render<F>>,
+    home: Home<Render<F>>,
     readings: Readings,
+    events: Events,
 }
 
 impl<F: Float> core::fmt::Debug for Output<F> {
@@ -71,10 +81,12 @@ impl<F: Float> Output<F> {
             Err(kind) => return Err(OpenError::new(kind, renderer)),
         };
         let (mut home, lodging) = home::channel();
+        let (report, events) = events::channel();
         let build = Build {
             device,
             config,
             lodging,
+            report,
         };
         let stream = match with_format(format, build) {
             Ok(Ok(stream)) => stream,
@@ -94,6 +106,7 @@ impl<F: Float> Output<F> {
             connections,
             width: usize::from(config.channels),
             tally,
+            guard: Guard::new(),
         };
         if let Err(render) = home.send(render) {
             // A backend that took the callback and dropped it has no stream to speak of.
@@ -105,8 +118,9 @@ impl<F: Float> Output<F> {
         }
         Ok(Self {
             stream,
-            _home: home,
+            home,
             readings,
+            events,
         })
     }
 
@@ -115,7 +129,44 @@ impl<F: Float> Output<F> {
     pub fn status(&self) -> Status {
         let stream_now =
             Duration::from_nanos(u64::try_from(self.stream.now().as_nanos()).unwrap_or(u64::MAX));
-        self.readings.read(stream_now, Instant::now())
+        let mut status = self.readings.read(stream_now, Instant::now());
+        status.xruns = self.events.xruns();
+        status.events_lost = self.events.events_lost();
+        status
+    }
+
+    /// What the stream reported next: a panic of the callback, the loss of the stream, or the
+    /// oldest notice. Never waits.
+    ///
+    /// # Errors
+    ///
+    /// [`TryRecvError::Empty`] when there is nothing to read, and
+    /// [`TryRecvError::Disconnected`] when the backend has dropped its error callback.
+    pub fn try_recv(&self) -> Result<Event, TryRecvError> {
+        self.events.try_recv()
+    }
+
+    /// Stops the stream and returns the renderer, to open the next one with.
+    ///
+    /// It waits for the backend to end its thread and drop the stream's callback, which some
+    /// devices take seconds over, for at most five seconds. On the web it does not wait.
+    ///
+    /// # Errors
+    ///
+    /// [`StopError::Panicked`] if the callback panicked, and the renderer is dropped here.
+    /// [`StopError::NotReturned`] if the backend has not dropped the callback when the wait
+    /// ends: the renderer stays with the backend, as on a drop of `Output`. cpal's WebAudio
+    /// backend keeps the callback, so this is what `stop` returns on the web.
+    pub fn stop(self) -> Result<Renderer<F>, StopError> {
+        let Self {
+            stream, mut home, ..
+        } = self;
+        drop(stream);
+        let render = home.take().ok_or(StopError::NotReturned)?;
+        if render.guard.is_blown() {
+            return Err(StopError::Panicked);
+        }
+        Ok(render.renderer)
     }
 
     /// Starts or resumes the callback.
@@ -144,16 +195,24 @@ struct Render<F: Float> {
     /// Device channels in a frame.
     width: usize,
     tally: Tally,
+    guard: Guard,
 }
 
 impl<F: Float> Render<F> {
-    fn render<D: DeviceSample>(&mut self, data: &mut [D], info: &cpal::OutputCallbackInfo) {
+    /// Renders into `data`, which is silent, unless an earlier call panicked.
+    fn render<D: DeviceSample>(
+        &mut self,
+        data: &mut [D],
+        info: &cpal::OutputCallbackInfo,
+        report: &Report,
+    ) {
         let began = Instant::now();
         let Self {
             renderer,
             connections,
             width,
             tally,
+            guard,
         } = self;
         let width = (*width).max(1);
         let frames = data.len() / width;
@@ -169,42 +228,43 @@ impl<F: Float> Render<F> {
             });
         // Before anything renders, so that a reading never names a frame already claimed.
         tally.start(renderer.frames_rendered(), frames, timing);
-
-        let largest = renderer.config().max_block().samples().get();
-        let mut clipped = 0;
-        // Blocks in which every connection found its channel.
-        let mut complete = 0;
-        let (mut block_at, mut found) = (None, 0);
-        renderer.render(Samples::new(frames), |offset, key, planes| {
-            if block_at != Some(offset) {
-                (block_at, found) = (Some(offset), 0);
-            }
-            let block = &mut data[offset.get() * width..];
-            for connection in connections.iter().filter(|c| c.key == key) {
-                let Some(plane) = planes.get_plane(connection.from) else {
-                    continue;
-                };
-                found += 1;
-                if found == connections.len() {
-                    complete += 1;
+        let (mut clipped, mut unrouted) = (0, 0);
+        guard.run(data, D::silence(), report, |data| {
+            let largest = renderer.config().max_block().samples().get();
+            // Blocks in which every connection found its channel.
+            let mut complete = 0;
+            let (mut block_at, mut found) = (None, 0);
+            renderer.render(Samples::new(frames), |offset, key, planes| {
+                if block_at != Some(offset) {
+                    (block_at, found) = (Some(offset), 0);
                 }
-                let slots = block
-                    .iter_mut()
-                    .skip(usize::from(connection.to))
-                    .step_by(width);
-                for (slot, &value) in slots.zip(plane) {
-                    let mut converted = [<D::Tutti as Sample>::SILENCE];
-                    // The two slices are of one value each, so this does not fail.
-                    clipped += tutti_buffers::convert(&[value], &mut converted).unwrap_or(0);
-                    *slot = D::from_tutti(converted[0]);
+                let block = &mut data[offset.get() * width..];
+                for connection in connections.iter().filter(|c| c.key == key) {
+                    let Some(plane) = planes.get_plane(connection.from) else {
+                        continue;
+                    };
+                    found += 1;
+                    if found == connections.len() {
+                        complete += 1;
+                    }
+                    let slots = block
+                        .iter_mut()
+                        .skip(usize::from(connection.to))
+                        .step_by(width);
+                    for (slot, &value) in slots.zip(plane) {
+                        let mut converted = [<D::Tutti as Sample>::SILENCE];
+                        // The two slices are of one value each, so this does not fail.
+                        clipped += tutti_buffers::convert(&[value], &mut converted).unwrap_or(0);
+                        *slot = D::from_tutti(converted[0]);
+                    }
                 }
-            }
+            });
+            unrouted = if connections.is_empty() {
+                0
+            } else {
+                frames.div_ceil(largest) as u64 - complete
+            };
         });
-        let unrouted = if connections.is_empty() {
-            0
-        } else {
-            frames.div_ceil(largest) as u64 - complete
-        };
         tally.finish(frames, began.elapsed(), clipped, unrouted);
     }
 }
@@ -214,6 +274,7 @@ struct Build<'a, F: Float> {
     device: &'a cpal::Device,
     config: cpal::StreamConfig,
     lodging: Lodging<Render<F>>,
+    report: Report,
 }
 
 impl<F: Float> WithSample for Build<'_, F> {
@@ -221,16 +282,18 @@ impl<F: Float> WithSample for Build<'_, F> {
 
     fn with<D: DeviceSample>(self) -> Self::Output {
         let mut lodging = self.lodging;
+        let report = self.report;
+        let errors = report.clone();
         self.device.build_output_stream::<D, _, _>(
             self.config,
             move |data: &mut [D], info: &cpal::OutputCallbackInfo| {
                 let _scope = RealtimeScope::enter();
                 data.fill(D::silence());
                 if let Some(render) = lodging.get() {
-                    render.render(data, info);
+                    render.render(data, info, &report);
                 }
             },
-            |_| {},
+            move |error| errors.error(error),
             None,
         )
     }

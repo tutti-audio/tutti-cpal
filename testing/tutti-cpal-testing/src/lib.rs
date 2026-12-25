@@ -18,11 +18,19 @@ type OutputCallback = Box<dyn FnMut(&mut Data, &OutputCallbackInfo) + Send>;
 type InputCallback = Box<dyn FnMut(&Data, &InputCallbackInfo) + Send>;
 type ErrorCallback = Box<dyn FnMut(Error) + Send>;
 
+/// The callbacks are apart from the rest and from each other, so that the error callback can be
+/// called from inside a data callback, as a backend does.
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    output: Mutex<Option<OutputCallback>>,
+    input: Mutex<Option<InputCallback>>,
+    error: Mutex<Option<ErrorCallback>>,
+}
+
 #[derive(Default)]
 struct State {
-    output: Option<OutputCallback>,
-    input: Option<InputCallback>,
-    error: Option<ErrorCallback>,
+    keep_callbacks: bool,
     opened: Option<(StreamConfig, SampleFormat)>,
     playing: bool,
     refuse: Option<ErrorKind>,
@@ -32,12 +40,16 @@ struct State {
 
 /// A sound card for tests. See the [crate docs](crate).
 #[derive(Clone, Default)]
-pub struct Fake(Arc<Mutex<State>>);
+pub struct Fake(Arc<Shared>);
 
 impl core::fmt::Debug for Fake {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Fake").finish_non_exhaustive()
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn instant(since_origin: Duration) -> StreamInstant {
@@ -52,7 +64,7 @@ impl Fake {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.0.state)
     }
 
     /// The device, as cpal hands one to an app.
@@ -100,7 +112,7 @@ impl Fake {
         // `T::FORMAT` names, and `data` lives no longer than the borrow of `buffer`.
         let mut data =
             unsafe { Data::from_parts(buffer.as_mut_ptr().cast::<()>(), len, T::FORMAT) };
-        if let Some(call) = &mut self.state().output {
+        if let Some(call) = &mut *lock(&self.0.output) {
             call(&mut data, &info);
         }
     }
@@ -122,16 +134,32 @@ impl Fake {
                 T::FORMAT,
             )
         };
-        if let Some(call) = &mut self.state().input {
+        if let Some(call) = &mut *lock(&self.0.input) {
             call(&data, &info);
         }
     }
 
-    /// Calls the error callback with `error`.
+    /// Calls the error callback with `error`. It may be called from inside a data callback.
     pub fn error(&self, error: Error) {
-        if let Some(call) = &mut self.state().error {
+        if let Some(call) = &mut *lock(&self.0.error) {
             call(error);
         }
+    }
+
+    /// Makes a drop of the stream leave its callbacks in place, for
+    /// [`drop_callbacks`](Self::drop_callbacks), as a backend does that drops them on a thread
+    /// of its own.
+    pub fn keep_callbacks(&self) {
+        self.state().keep_callbacks = true;
+    }
+
+    /// Drops the callbacks, on this thread.
+    pub fn drop_callbacks(&self) {
+        let output = lock(&self.0.output).take();
+        let input = lock(&self.0.input).take();
+        let error = lock(&self.0.error).take();
+        // Outside the locks: a callback's drop is the caller's code.
+        drop((output, input, error));
     }
 }
 
@@ -180,8 +208,8 @@ impl DeviceTrait for Fake {
         if let Some(kind) = state.refuse {
             return Err(Error::new(kind));
         }
-        state.input = Some(Box::new(data));
-        state.error = Some(Box::new(error));
+        *lock(&self.0.input) = Some(Box::new(data));
+        *lock(&self.0.error) = Some(Box::new(error));
         state.opened = Some((config, format));
         Ok(FakeStream(self.clone()))
     }
@@ -202,14 +230,15 @@ impl DeviceTrait for Fake {
         if let Some(kind) = state.refuse {
             return Err(Error::new(kind));
         }
-        state.output = Some(Box::new(data));
-        state.error = Some(Box::new(error));
+        *lock(&self.0.output) = Some(Box::new(data));
+        *lock(&self.0.error) = Some(Box::new(error));
         state.opened = Some((config, format));
         Ok(FakeStream(self.clone()))
     }
 }
 
-/// The stream of a [`Fake`]. Dropping it drops the callbacks, as a backend does.
+/// The stream of a [`Fake`]. Dropping it drops the callbacks, as a backend does, unless
+/// [`keep_callbacks`](Fake::keep_callbacks) was called.
 #[derive(Debug)]
 pub struct FakeStream(Fake);
 
@@ -238,14 +267,15 @@ impl StreamTrait for FakeStream {
 
 impl Drop for FakeStream {
     fn drop(&mut self) {
-        let callbacks = {
+        let keep = {
             let mut state = self.0.state();
             state.opened = None;
             state.playing = false;
-            (state.output.take(), state.input.take(), state.error.take())
+            state.keep_callbacks
         };
-        // Outside the lock: a callback's drop is the caller's code.
-        drop(callbacks);
+        if !keep {
+            self.0.drop_callbacks();
+        }
     }
 }
 

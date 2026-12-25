@@ -12,7 +12,8 @@ use web_time::Instant;
 ///
 /// `callbacks`, `frames`, `next_frame`, the callback sizes and the times are those of the newest
 /// callback as it starts; `busy`, `peak_load`, `over_budget`, `clipped` and `unrouted` are
-/// added to as a callback ends.
+/// added to as a callback ends. `xruns` and `events_lost` are counted as the backend reports
+/// them, and are read beside the rest.
 ///
 /// The frames named here are frames of the graph's outputs, counted by the renderer: a frame
 /// rendered before the graph's first commit arrives is not counted.
@@ -41,6 +42,10 @@ pub struct Status {
     pub clipped: u64,
     /// Blocks in which a routed graph output or channel did not exist, and so played silence.
     pub unrouted: u64,
+    /// Underruns and overruns the backend reported.
+    pub xruns: u64,
+    /// Errors of the backend that found the queue of [`Event`](crate::Event)s full.
+    pub events_lost: u64,
     /// From the callback to the converter, as the backend reported it for the newest callback;
     /// `None` when it states a playback time before the callback's.
     pub latency: Option<Duration>,
@@ -254,6 +259,8 @@ fn status(counts: Counts, rate: SampleRate, stream_now: Duration, now: Instant) 
         over_budget: counts.over_budget,
         clipped: counts.clipped,
         unrouted: counts.unrouted,
+        xruns: 0,
+        events_lost: 0,
         latency: (counts.latency_nanos != NONE).then(|| Duration::from_nanos(counts.latency_nanos)),
         rate,
         heard,

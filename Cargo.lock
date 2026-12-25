@@ -1481,6 +1481,8 @@ dependencies = [
  "tutti-buffers",
  "tutti-cpal-testing",
  "tutti-graph",
+ "tutti-rt-metrics",
+ "tutti-rt-panic",
  "tutti-rt-scope",
  "tutti-rt-seqlock",
  "web-time",
