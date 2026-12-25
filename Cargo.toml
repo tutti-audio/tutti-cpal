@@ -27,15 +27,15 @@ bytemuck = { version = "1.16", features = ["derive"] }
 # The `Instant` of a `Status`, which works on the web too.
 web-time = "1.1"
 # The inlet's writer, which an input pushes into.
-tutti-nodes-inlet = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "ec4271777be95184183fb0a16ad8d2304b8a81f5", version = "0.1.0" }
+tutti-nodes-inlet = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "c3ecf20381734f9eef4afd5f1c42240cbf119c00", version = "0.1.0" }
 # The nodes and units of the examples.
-tutti-nodes-oscillator = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "ec4271777be95184183fb0a16ad8d2304b8a81f5", version = "0.1.0" }
-tutti-nodes-gain = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "ec4271777be95184183fb0a16ad8d2304b8a81f5", version = "0.1.0" }
+tutti-nodes-oscillator = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "c3ecf20381734f9eef4afd5f1c42240cbf119c00", version = "0.1.0" }
+tutti-nodes-gain = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "c3ecf20381734f9eef4afd5f1c42240cbf119c00", version = "0.1.0" }
 tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "b7752d4a40076f8052e7917121231ea7e8094245", version = "0.1.0" }
-tutti-nodes-metronome = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "ec4271777be95184183fb0a16ad8d2304b8a81f5", version = "0.1.0" }
+tutti-nodes-metronome = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "c3ecf20381734f9eef4afd5f1c42240cbf119c00", version = "0.1.0" }
 tutti-timeline = { git = "https://github.com/tutti-audio/tutti-timeline", rev = "3a3d2c7d43ca32cebf14cdbe17da984fa707e5ea", version = "0.1.0" }
 tutti-tempo = { git = "https://github.com/tutti-audio/tutti-units", rev = "b7752d4a40076f8052e7917121231ea7e8094245", version = "0.1.0" }
-tutti-nodes-tap = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "ec4271777be95184183fb0a16ad8d2304b8a81f5", version = "0.1.0" }
+tutti-nodes-tap = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "c3ecf20381734f9eef4afd5f1c42240cbf119c00", version = "0.1.0" }
 tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "934b5a14965c2bdb46df9655680a0b7076157fb3", version = "0.1.0" }
 # The sound card.
 cpal = { version = "0.18.2", default-features = false }
