@@ -1,0 +1,244 @@
+//! A device feeding an inlet.
+
+use crate::rig::{config, speaker};
+use std::time::Duration;
+use tutti_cpal::cpal::{Error, ErrorKind, I24, SampleFormat, SizedSample};
+use tutti_cpal::tutti_graph::{
+    ChannelMap, Frame, Graph, NodeKey, Port, Renderer, SampleRate, Samples, Wire,
+};
+use tutti_cpal::tutti_nodes_inlet::{Inlet, InletWriter};
+use tutti_cpal::web_time::Instant;
+use tutti_cpal::{Event, Input, OpenErrorKind};
+use tutti_cpal_testing::Fake;
+
+/// A graph that plays an inlet, and the inlet's writer.
+struct Mic {
+    renderer: Renderer<f32>,
+    // Dropped after `renderer`, which holds the inlet's node.
+    _graph: Graph<f32>,
+}
+
+fn inlet(map: ChannelMap, capacity: usize) -> (Mic, InletWriter<f32>) {
+    let parts = Graph::<f32>::builder()
+        .sample_rate(SampleRate::HZ_48000)
+        .workers(0)
+        .build()
+        .unwrap();
+    let mut graph = parts.graph;
+    let (node, writer) = Inlet::<f32>::new(map, Samples::new(capacity), SampleRate::HZ_48000);
+    let source = NodeKey::new(1);
+    let declaration = graph
+        .add(source, node)
+        .map_err(|error| error.to_string())
+        .unwrap();
+    let [out] = declaration.audio_outputs().indices().unwrap();
+    let sink = graph.add_output(speaker(), map).unwrap();
+    graph
+        .connect(Wire::audio(Port::new(source, out), sink))
+        .unwrap();
+    graph.commit().unwrap();
+    let mic = Mic {
+        renderer: parts.renderer,
+        _graph: graph,
+    };
+    (mic, writer)
+}
+
+impl Mic {
+    /// The graph's next `frames` frames, one `Vec` for each channel.
+    fn render(&mut self, frames: usize) -> Vec<Vec<f32>> {
+        let mut channels: Vec<Vec<f32>> = Vec::new();
+        self.renderer
+            .render(Samples::new(frames), |offset, _, planes| {
+                for channel in 0.. {
+                    let Some(plane) = planes.get_plane(channel) else {
+                        break;
+                    };
+                    if channels.len() <= channel {
+                        channels.push(vec![f32::NAN; frames]);
+                    }
+                    channels[channel][offset.get()..][..plane.len()].copy_from_slice(plane);
+                }
+            });
+        channels
+    }
+}
+
+fn open(
+    fake: &Fake,
+    channels: u16,
+    format: SampleFormat,
+    taken: &[u16],
+    writer: InletWriter<f32>,
+) -> Input<f32> {
+    let input = Input::open(&fake.device(), config(channels), format, taken, writer).unwrap();
+    input.play().unwrap();
+    input
+}
+
+fn capture<T: SizedSample>(fake: &Fake, buffer: &[T]) {
+    fake.input(buffer, Duration::ZERO, Duration::ZERO);
+}
+
+/// Sample `n` of a capture: a value of its own, exact in an `f32`.
+fn value(n: usize) -> f32 {
+    n as f32 / 65_536.0
+}
+
+#[test]
+fn each_inlet_channel_takes_its_device_channel() {
+    let (mut mic, writer) = inlet(ChannelMap::STEREO, 4096);
+    let fake = Fake::new();
+    let _input = open(&fake, 3, SampleFormat::F32, &[2, 0], writer);
+    // More frames than are converted at once, in two callbacks.
+    let buffer: Vec<f32> = (0..1000 * 3).map(value).collect();
+    capture(&fake, &buffer[..999 * 3]);
+    capture(&fake, &buffer[999 * 3..]);
+    let planes = mic.render(1000);
+    let taken = |channel: usize| {
+        (0..1000)
+            .map(|f| value(f * 3 + channel))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(planes, [taken(2), taken(0)]);
+}
+
+#[test]
+fn every_format_arrives_as_the_graphs_float() {
+    fn check<T: SizedSample>(format: SampleFormat, device: [T; 3], graph: [f32; 3]) {
+        let (mut mic, writer) = inlet(ChannelMap::MONO, 64);
+        let fake = Fake::new();
+        let _input = open(&fake, 1, format, &[0], writer);
+        capture(&fake, &device);
+        assert_eq!(mic.render(3), [graph.to_vec()], "{format}");
+    }
+    let exact = [0.0, 0.5, -1.0];
+    check(SampleFormat::I8, [0_i8, 64, -128], exact);
+    check(SampleFormat::I16, [0_i16, 16_384, -32_768], exact);
+    check(
+        SampleFormat::I24,
+        [0, 4_194_304, -8_388_608].map(|v| I24::new(v).unwrap()),
+        exact,
+    );
+    check(SampleFormat::I32, [0_i32, 1 << 30, i32::MIN], exact);
+    check(SampleFormat::U8, [128_u8, 192, 0], exact);
+    check(SampleFormat::U16, [32_768_u16, 49_152, 0], exact);
+    check(SampleFormat::U32, [1_u32 << 31, 3 << 30, 0], exact);
+    check(SampleFormat::F32, exact, exact);
+    check(SampleFormat::F64, [0.0_f64, 0.5, -1.0], exact);
+}
+
+#[test]
+fn frames_the_ring_has_no_room_for_are_the_newest_and_are_counted() {
+    let (mut mic, writer) = inlet(ChannelMap::MONO, 500);
+    let fake = Fake::new();
+    let input = open(&fake, 1, SampleFormat::F32, &[0], writer);
+    let buffer: Vec<f32> = (0..600).map(value).collect();
+    capture(&fake, &buffer);
+    assert_eq!(input.status().dropped, 100);
+    capture(&fake, &buffer[..10]);
+    assert_eq!(input.status().dropped, 110);
+    assert_eq!(mic.render(500), [buffer[..500].to_vec()]);
+    // There is room again.
+    capture(&fake, &buffer[..10]);
+    assert_eq!(input.status().dropped, 110);
+    assert_eq!(mic.render(10), [buffer[..10].to_vec()]);
+}
+
+#[test]
+fn an_input_status_counts_and_states_when_a_frame_was_captured() {
+    let (_mic, writer) = inlet(ChannelMap::MONO, 4096);
+    let fake = Fake::new();
+    let input = open(&fake, 2, SampleFormat::F32, &[0], writer);
+    let status = input.status();
+    assert_eq!((status.callbacks, status.latency), (0, None));
+    assert!(status.captured_at(Frame::new(0)).is_none());
+
+    let ms = Duration::from_millis;
+    // Frame 0 was captured at 970 ms on the stream's clock, which reads 1,000 ms.
+    fake.input(&[0.0_f32; 960], ms(1000), ms(970));
+    fake.input(&[0.0_f32; 960], ms(1010), ms(980));
+    fake.set_now(ms(1000));
+    let before = Instant::now();
+    let status = input.status();
+    let after = Instant::now();
+    assert_eq!((status.callbacks, status.frames), (2, 960));
+    assert_eq!(status.latency, Some(ms(30)));
+    // The newest callback's first frame, 480.
+    let captured = status.captured_at(Frame::new(480)).unwrap();
+    assert!(before - ms(20) <= captured && captured <= after - ms(20));
+    assert_eq!(status.captured_at(Frame::new(0)), Some(captured - ms(10)));
+
+    // A capture time after the callback's is no time.
+    fake.input(&[0.0_f32; 2], ms(2000), ms(2001));
+    assert_eq!(input.status().latency, None);
+    assert!(input.status().captured_at(Frame::new(0)).is_some());
+}
+
+#[test]
+fn each_refusal_gives_the_writer_back() {
+    let (mut mic, writer) = inlet(ChannelMap::MONO, 64);
+    let fake = Fake::new();
+    let refused = |writer, rate: u32, channels: &[u16], format| {
+        let mut config = config(2);
+        config.sample_rate = rate;
+        let error = Input::open(&fake.device(), config, format, channels, writer).unwrap_err();
+        let kind = format!("{:?}", error.kind());
+        (kind, error.into_inner())
+    };
+    let f32_ = SampleFormat::F32;
+    let (kind, writer) = refused(writer, 44_100, &[0], f32_);
+    assert!(kind.starts_with("Rate"), "{kind}");
+    let (kind, writer) = refused(writer, 48_000, &[0, 1], f32_);
+    assert_eq!(kind, "Width { given: 2, inlet: 1 }");
+    let (kind, writer) = refused(writer, 48_000, &[2], f32_);
+    assert_eq!(kind, "Channel { channel: 2, width: 2 }");
+    let (kind, writer) = refused(writer, 48_000, &[0], SampleFormat::DsdU8);
+    assert!(kind.starts_with("Format"), "{kind}");
+    fake.refuse(ErrorKind::DeviceBusy);
+    let error = Input::open(&fake.device(), config(2), f32_, &[0], writer).unwrap_err();
+    assert!(matches!(error.kind(), OpenErrorKind::Stream(_)));
+
+    let fake = Fake::new();
+    let _input = open(&fake, 1, f32_, &[0], error.into_inner());
+    capture(&fake, &[0.25_f32]);
+    assert_eq!(mic.render(1), [vec![0.25]]);
+}
+
+#[test]
+fn the_writer_that_comes_back_feeds_the_same_inlet() {
+    let (mut mic, writer) = inlet(ChannelMap::MONO, 64);
+    let fake = Fake::new();
+    let input = open(&fake, 1, SampleFormat::F32, &[0], writer);
+    fake.keep_callbacks();
+    capture(&fake, &[0.25_f32]);
+    let handle = fake.clone();
+    let backend = std::thread::spawn(move || {
+        while handle.opened().is_some() {
+            std::thread::yield_now();
+        }
+        handle.drop_callbacks();
+    });
+    let writer = input.stop().unwrap();
+    backend.join().unwrap();
+
+    let fake = Fake::new();
+    let _input = open(&fake, 1, SampleFormat::F32, &[0], writer);
+    capture(&fake, &[0.5_f32]);
+    assert_eq!(mic.render(2), [vec![0.25, 0.5]]);
+}
+
+#[test]
+fn a_capture_callback_does_not_allocate_or_free_even_once_its_inlet_is_gone() {
+    let (mic, writer) = inlet(ChannelMap::STEREO, 100);
+    let fake = Fake::new();
+    let input = open(&fake, 2, SampleFormat::I16, &[0, 1], writer);
+    let buffer = vec![0_i16; 2000];
+    assert_no_alloc::assert_no_alloc(|| capture(&fake, &buffer));
+    drop(mic);
+    assert_no_alloc::assert_no_alloc(|| capture(&fake, &buffer));
+    fake.error(Error::new(ErrorKind::DeviceNotAvailable));
+    assert!(matches!(input.try_recv(), Ok(Event::Lost(_))));
+    fake.error(Error::new(ErrorKind::Xrun));
+    assert_eq!(input.status().xruns, 1);
+}

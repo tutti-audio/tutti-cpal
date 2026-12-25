@@ -32,6 +32,8 @@ wasm-bindgen = ["cpal/wasm-bindgen"]
 cpal = { workspace = true }
 # `Renderer`, `NodeKey` and the units in its signatures.
 tutti-graph = { workspace = true }
+# `InletWriter`, what an `Input` pushes into.
+tutti-nodes-inlet = { workspace = true }
 # The one conversion between sample formats.
 tutti-buffers = { workspace = true }
 thiserror = { workspace = true }

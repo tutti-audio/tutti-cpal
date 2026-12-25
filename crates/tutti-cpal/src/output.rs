@@ -247,15 +247,20 @@ impl<F: Float> Render<F> {
                     if found == connections.len() {
                         complete += 1;
                     }
-                    let slots = block
+                    let mut slots = block
                         .iter_mut()
                         .skip(usize::from(connection.to))
                         .step_by(width);
-                    for (slot, &value) in slots.zip(plane) {
-                        let mut converted = [<D::Tutti as Sample>::SILENCE];
-                        // The two slices are of one value each, so this does not fail.
-                        clipped += tutti_buffers::convert(&[value], &mut converted).unwrap_or(0);
-                        *slot = D::from_tutti(converted[0]);
+                    // A run at a time: a conversion of a run costs a fraction of one value by
+                    // value, which shows at many channels.
+                    for values in plane.chunks(RUN) {
+                        let mut converted = [<D::Tutti as Sample>::SILENCE; RUN];
+                        let converted = &mut converted[..values.len()];
+                        // The two slices are as long as each other, so this does not fail.
+                        clipped += tutti_buffers::convert(values, converted).unwrap_or(0);
+                        for (&value, slot) in converted.iter().zip(&mut slots) {
+                            *slot = D::from_tutti(value);
+                        }
                     }
                 }
             });
@@ -268,6 +273,9 @@ impl<F: Float> Render<F> {
         tally.finish(frames, began.elapsed(), clipped, unrouted);
     }
 }
+
+/// The values converted at once.
+const RUN: usize = 64;
 
 /// Builds the stream with the callback for one device format.
 struct Build<'a, F: Float> {

@@ -26,6 +26,8 @@ tutti-rt-seqlock = { git = "https://github.com/tutti-audio/tutti-rt", rev = "ce1
 bytemuck = { version = "1.16", features = ["derive"] }
 # The `Instant` of a `Status`, which works on the web too.
 web-time = "1.1"
+# The inlet's writer, which an input pushes into.
+tutti-nodes-inlet = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "adbef293c3cd80530e85eb2ded531548380151b4", version = "0.1.0" }
 # The sound card.
 cpal = { version = "0.18.2", default-features = false }
 # The `Error` derive.

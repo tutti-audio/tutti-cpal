@@ -2,6 +2,7 @@
 
 mod events;
 mod formats;
+mod input;
 mod open;
 mod realtime;
 mod rig;

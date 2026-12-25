@@ -13,6 +13,7 @@ mod events;
 mod format;
 mod guard;
 mod home;
+mod input;
 mod output;
 mod routing;
 mod stall;
@@ -20,10 +21,11 @@ mod status;
 
 pub use error::{OpenError, OpenErrorKind, StopError};
 pub use events::Event;
+pub use input::Input;
 pub use output::Output;
 pub use routing::Routing;
 pub use stall::StallTimer;
-pub use status::Status;
+pub use status::{InputStatus, Status};
 
 /// The devices, hosts and stream settings in this crate's signatures.
 pub use cpal;
@@ -31,5 +33,7 @@ pub use cpal;
 pub use tutti_buffers;
 /// The `Renderer`, node keys and units in this crate's signatures.
 pub use tutti_graph;
+/// The `InletWriter` in this crate's signatures.
+pub use tutti_nodes_inlet;
 /// The `Instant` in this crate's signatures.
 pub use web_time;

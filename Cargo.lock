@@ -108,6 +108,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "21e4227379beff4205943696e6c3e0cd809bacdf3f0edd6e3dd153e2269571a4"
 
 [[package]]
+name = "audio-codec-algorithms"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1254ebf6529f3763c491acfb5ab6e960809e3c75a38584cc664f8c5667fb7107"
+
+[[package]]
 name = "audio_thread_priority"
 version = "0.35.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -119,6 +125,33 @@ dependencies = [
  "log",
  "mach2 0.4.3",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "audioadapter"
+version = "5.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1292ef9edf681b7426ed089004b021a42896492f58bd0c909ad44e5faec9ac4"
+
+[[package]]
+name = "audioadapter-buffers"
+version = "5.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46289a81a3bfa26d0f8b2415f8ca9decde9a66308a150568af5c102381b3c8ce"
+dependencies = [
+ "audioadapter",
+ "audioadapter-sample",
+ "num-traits",
+]
+
+[[package]]
+name = "audioadapter-sample"
+version = "5.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5258faecf4edbe35ec483bda9b1f7438e6b391891819269c6b5461aeaa0e8d7d"
+dependencies = [
+ "audio-codec-algorithms",
+ "num-traits",
 ]
 
 [[package]]
@@ -254,6 +287,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9885fa71e26b8ab7855e2ec7cae6e9b380edff76cd052e07c683a0319d51b3a2"
 
 [[package]]
+name = "core_detect"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
+
+[[package]]
 name = "coreaudio-rs"
 version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -355,6 +394,20 @@ name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
+name = "encoding_rs"
+version = "0.8.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5"
+dependencies = [
+ "cfg-if",
+ "core_detect",
+ "multiversion_no_op",
+ "rustversion",
+ "scopeguard",
+ "simdutf8",
+]
 
 [[package]]
 name = "enum-primitive-derive"
@@ -774,6 +827,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "multiversion_no_op"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
+
+[[package]]
 name = "ndk"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -845,6 +904,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "num-integer"
+version = "0.1.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b"
+dependencies = [
+ "num-traits",
 ]
 
 [[package]]
@@ -1110,6 +1178,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "rtrb"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
+
+[[package]]
+name = "rubato"
+version = "5.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bea0c5a5abf647b38a9b1965cc00189af6a9988721a04e87a71c1721ea2ebff1"
+dependencies = [
+ "audioadapter",
+ "audioadapter-buffers",
+ "num-integer",
+ "num-traits",
+ "visibility",
+ "windowfunctions",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1157,6 +1245,12 @@ name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
+
+[[package]]
+name = "scopeguard"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "semver"
@@ -1464,6 +1558,7 @@ name = "tutti-buffers"
 version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-buffers?rev=5ba5af1729552df9b686dbcba6433aa4e1d9e856#5ba5af1729552df9b686dbcba6433aa4e1d9e856"
 dependencies = [
+ "audioadapter",
  "bytemuck",
  "libm",
  "thiserror 2.0.24",
@@ -1481,6 +1576,7 @@ dependencies = [
  "tutti-buffers",
  "tutti-cpal-testing",
  "tutti-graph",
+ "tutti-nodes-inlet",
  "tutti-rt-metrics",
  "tutti-rt-panic",
  "tutti-rt-scope",
@@ -1503,6 +1599,19 @@ dependencies = [
  "bytemuck",
  "thiserror 2.0.24",
  "tutti-units",
+]
+
+[[package]]
+name = "tutti-general-midi"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=bd9357ec6dc514013afce02189f7221216a68f29#bd9357ec6dc514013afce02189f7221216a68f29"
+dependencies = [
+ "libm",
+ "tutti-midi-set",
+ "tutti-midi1",
+ "tutti-ump",
+ "tutti-units",
+ "tutti-universal-sysex",
 ]
 
 [[package]]
@@ -1616,6 +1725,64 @@ dependencies = [
 ]
 
 [[package]]
+name = "tutti-midi-ci"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=bd9357ec6dc514013afce02189f7221216a68f29#bd9357ec6dc514013afce02189f7221216a68f29"
+dependencies = [
+ "bitflags 2.13.2",
+ "thiserror 2.0.24",
+ "tutti-midi-derive",
+ "tutti-midi-set",
+ "tutti-midi1",
+ "tutti-ump",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-midi-derive"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=bd9357ec6dc514013afce02189f7221216a68f29#bd9357ec6dc514013afce02189f7221216a68f29"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "tutti-midi-effects"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-nodes?rev=adbef293c3cd80530e85eb2ded531548380151b4#adbef293c3cd80530e85eb2ded531548380151b4"
+dependencies = [
+ "tutti-general-midi",
+ "tutti-midi-file",
+ "tutti-midi-set",
+ "tutti-midi1",
+ "tutti-music",
+ "tutti-timeline",
+ "tutti-ump",
+ "tutti-units",
+ "tutti-universal-sysex",
+]
+
+[[package]]
+name = "tutti-midi-file"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=bd9357ec6dc514013afce02189f7221216a68f29#bd9357ec6dc514013afce02189f7221216a68f29"
+dependencies = [
+ "encoding_rs",
+ "thiserror 2.0.24",
+ "tutti-midi-ci",
+ "tutti-midi-derive",
+ "tutti-midi1",
+ "tutti-music",
+ "tutti-tempo",
+ "tutti-ump",
+ "tutti-units",
+ "tutti-universal-sysex",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "tutti-midi-set"
 version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=bd9357ec6dc514013afce02189f7221216a68f29#bd9357ec6dc514013afce02189f7221216a68f29"
@@ -1640,6 +1807,23 @@ source = "git+https://github.com/tutti-audio/tutti-units?rev=a27ef17c6400418fc75
 dependencies = [
  "libm",
  "thiserror 2.0.24",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-nodes-inlet"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-nodes?rev=adbef293c3cd80530e85eb2ded531548380151b4#adbef293c3cd80530e85eb2ded531548380151b4"
+dependencies = [
+ "bytemuck",
+ "rtrb",
+ "rubato",
+ "tutti-buffers",
+ "tutti-events",
+ "tutti-graph-node",
+ "tutti-midi-effects",
+ "tutti-rt-metrics",
+ "tutti-ump",
  "tutti-units",
 ]
 
@@ -1711,6 +1895,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "tutti-tempo"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-units?rev=a27ef17c6400418fc75780d3cdbb0e857833e7fe#a27ef17c6400418fc75780d3cdbb0e857833e7fe"
+dependencies = [
+ "libm",
+ "thiserror 2.0.24",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-timeline"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-timeline?rev=a84ad5de96d760e70e3e4e28fb35a820daad839f#a84ad5de96d760e70e3e4e28fb35a820daad839f"
+dependencies = [
+ "arrayvec",
+ "libm",
+ "thiserror 2.0.24",
+ "tutti-music",
+ "tutti-tempo",
+ "tutti-units",
+]
+
+[[package]]
 name = "tutti-ump"
 version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=bd9357ec6dc514013afce02189f7221216a68f29#bd9357ec6dc514013afce02189f7221216a68f29"
@@ -1733,6 +1940,7 @@ dependencies = [
  "bytemuck",
  "libm",
  "thiserror 2.0.24",
+ "tutti-rt-metrics",
  "tutti-units-derive",
 ]
 
@@ -1744,6 +1952,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "tutti-universal-sysex"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=bd9357ec6dc514013afce02189f7221216a68f29#bd9357ec6dc514013afce02189f7221216a68f29"
+dependencies = [
+ "bytemuck",
+ "thiserror 2.0.24",
+ "tutti-midi-derive",
+ "tutti-midi-set",
+ "tutti-midi1",
+ "tutti-music",
+ "tutti-ump",
+ "tutti-units",
 ]
 
 [[package]]
@@ -1778,6 +2001,17 @@ name = "version-compare"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d4a1f349e2ec5ca1ec3dcaa1baae4dac542a45b9d7ea1778f88ab1ed96e48c9"
+
+[[package]]
+name = "visibility"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d674d135b4a8c1d7e813e2f8d1c9a58308aee4a680323066025e53132218bd91"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "walkdir"
@@ -1899,6 +2133,15 @@ name = "winapi-x86_64-pc-windows-gnu"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+
+[[package]]
+name = "windowfunctions"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90628d739333b7c5d2ee0b70210b97b8cddc38440c682c96fd9e2c24c2db5f3a"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "windows"

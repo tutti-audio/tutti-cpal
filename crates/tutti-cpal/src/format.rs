@@ -11,6 +11,8 @@ pub(crate) trait DeviceSample: cpal::SizedSample + Send + 'static {
 
     fn from_tutti(value: Self::Tutti) -> Self;
 
+    fn to_tutti(self) -> Self::Tutti;
+
     /// The format's silence.
     fn silence() -> Self {
         Self::from_tutti(<Self::Tutti as Sample>::SILENCE)
@@ -25,6 +27,10 @@ macro_rules! same_type {
             fn from_tutti(value: $t) -> Self {
                 value
             }
+
+            fn to_tutti(self) -> $t {
+                self
+            }
         }
     )*};
 }
@@ -38,6 +44,11 @@ impl DeviceSample for cpal::I24 {
     fn from_tutti(value: tutti_buffers::I24) -> Self {
         // Both ranges are -2^23..2^23.
         cpal::I24::new(value.get()).unwrap_or(cpal::I24::EQUILIBRIUM)
+    }
+
+    fn to_tutti(self) -> tutti_buffers::I24 {
+        // Both ranges are -2^23..2^23.
+        tutti_buffers::I24::new(self.inner()).unwrap_or(tutti_buffers::I24::ZERO)
     }
 }
 

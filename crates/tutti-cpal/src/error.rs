@@ -74,12 +74,12 @@ pub enum OpenErrorKind {
     /// The format has no conversion here: the 24-bit unsigned, the 64-bit integers and DSD.
     #[error("sample format {0} is not supported")]
     Format(SampleFormat),
-    /// The stream's rate is not the graph's. Nothing resamples.
-    #[error("the device rate {device} differs from the graph rate {}", .graph.get())]
+    /// The stream's rate is not the graph's, or the inlet's. Nothing resamples.
+    #[error("the device rate {device} differs from the graph or inlet rate {}", .graph.get())]
     Rate {
         /// The rate of the stream's configuration, in hertz.
         device: u32,
-        /// The rate the graph was prepared for.
+        /// The rate the graph was prepared for, or the inlet states.
         graph: SampleRate,
     },
     /// A device channel that the stream does not have was named.
@@ -93,6 +93,14 @@ pub enum OpenErrorKind {
     /// Two connections play on one device channel.
     #[error("device channel {0} is routed twice; sum in the graph")]
     Twice(u16),
+    /// Not one device channel was chosen for each channel of the inlet.
+    #[error("{given} channels chosen for an inlet of {inlet}")]
+    Width {
+        /// The device channels chosen.
+        given: usize,
+        /// The channels of the inlet.
+        inlet: usize,
+    },
     /// The renderer was prepared for offline rendering, where a node may block and allocate.
     #[error("the renderer was prepared for offline rendering")]
     Offline,
