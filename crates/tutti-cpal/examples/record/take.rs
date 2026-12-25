@@ -1,8 +1,15 @@
 //! One take from a device into a WAV file, from one transport beat to another.
 //!
 //! The input goes into a following inlet and from there into a tap, which stamps what it copies
-//! with the graph's output frame. What the player did against output frame `f` reaches the tap
-//! stamped `f` plus a delay, so the take is kept by stamps that much later.
+//! with the graph's output frame. The player answers output frame `f` when it is heard, so the
+//! take starts with the input frame captured at that instant, and the inlet says at which output
+//! frame it played which input frame.
+//!
+//! What is left of the placement is what the devices state: the take is off by what the
+//! output's playback time and the input's capture time are off by, and nothing here can tell.
+//! Frames the input drops while the take runs shorten what follows them, and are counted. Only
+//! the take's start is placed: what follows is the input as the inlet resampled it to the
+//! graph's clock, up to 1000 ppm off while the inlet's loop finds the level of its ring.
 
 use std::error::Error;
 use std::io::{Seek, Write};
@@ -53,7 +60,7 @@ pub(crate) struct Report {
     pub(crate) inlet_lost: u64,
     /// Underruns and overruns of both streams.
     pub(crate) xruns: u64,
-    /// The frames by which the take was found after the punches.
+    /// The frames from the punches to where the take is in the tap's stamps.
     pub(crate) delay: u64,
 }
 
@@ -61,7 +68,6 @@ pub(crate) struct Report {
 #[derive(Clone, Copy)]
 struct Take {
     first: u64,
-    delay: u64,
     input_dropped: u64,
     inlet_lost: u64,
 }
@@ -221,39 +227,41 @@ impl<W: Write + Seek> Recorder<W> {
         Ok(self.written == self.punches.end - self.punches.start)
     }
 
-    /// The frames from an output frame to the stamp of what was played against it: out to the
-    /// speaker, in from the microphone, and through the inlet. A device callback brings its
-    /// frames at once, and the input states its latency for the first of them, so the newest in
-    /// the ring is on average half a callback newer than these add up to. The result is good to
-    /// about a callback of either device.
-    fn delay(&self) -> u64 {
-        let frames = |latency: Option<Duration>| {
-            latency.map_or(0, |d| (d.as_secs_f64() * self.rate.get()).round() as u64)
-        };
+    /// The tap's stamp of what was captured as the punch in was heard; `None` until it has
+    /// been captured and both streams have stated a time.
+    fn placed(&self) -> Option<u64> {
+        let punch = Frame::new(self.punches.start);
+        let heard = self.output.status().instant_of(punch)?;
         let input = self.input.status();
-        let period = input.frames / input.callbacks.max(1);
-        let there_and_back = frames(self.output.status().latency) + frames(input.latency);
-        (there_and_back + self.inlet.lead().get() as u64).saturating_sub(period / 2)
+        let captured = input.accepted_frame(input.frame_at(heard)?)?;
+        // The inlet's newest pair, carried to that input frame.
+        let position = self.inlet.positions().latest()?;
+        let ahead = (captured as f64 - position.input.get()) / position.ratio.get();
+        Some((position.output.get() as f64 + ahead).round() as u64)
     }
 
     /// Writes what of `samples`, stamped from `start` on, belongs to the take.
     fn keep(&mut self, start: Frame, samples: &[f32]) -> Result<(), Box<dyn Error>> {
         let (start, end) = (start.get(), start.get() + samples.len() as u64);
-        // The take begins no earlier than the punch, and by then both streams have reported.
+        // The take begins no earlier than the punch.
         if end <= self.punches.start {
             return Ok(());
         }
         let take = match self.take {
             Some(take) => take,
-            None => {
-                let delay = self.delay();
-                *self.take.insert(Take {
-                    first: self.punches.start + delay,
-                    delay,
+            // Placed again at each span until the tap reaches it: the nearer the inlet's pair
+            // is to the frame it is carried to, the less the inlet's ratio can move between.
+            None => match self.placed() {
+                Some(first) if first < end => *self.take.insert(Take {
+                    first,
                     input_dropped: self.input.status().dropped,
                     inlet_lost: self.inlet.losses().lost,
-                })
-            }
+                }),
+                Some(_) => return Ok(()),
+                // Until its frame has been captured, the take is ahead of what the tap holds.
+                None if start <= self.punches.start + 2 * self.rate.get() as u64 => return Ok(()),
+                None => return Err("the take could not be placed".into()),
+            },
         };
         let length = self.punches.end - self.punches.start;
         // Frames the tap refused stay where they were, as silence.
@@ -264,10 +272,10 @@ impl<W: Write + Seek> Recorder<W> {
         self.holes += missing;
         let silence = [0.0_f32; 512];
         while missing > 0 {
-            let run = missing.min(silence.len() as u64);
+            let count = missing.min(silence.len() as u64);
             self.file
-                .encode(Interleaved::mono(&silence[..run as usize]))?;
-            missing -= run;
+                .encode(Interleaved::mono(&silence[..count as usize]))?;
+            missing -= count;
         }
         let from = (take.first + self.written).max(start);
         let to = end.min(take.first + length);
@@ -290,7 +298,7 @@ impl<W: Write + Seek> Recorder<W> {
             input_dropped: input.dropped - take.input_dropped,
             inlet_lost: self.inlet.losses().lost - take.inlet_lost,
             xruns: output.xruns + input.xruns,
-            delay: take.delay,
+            delay: take.first - self.punches.start,
         };
         Ok((self.file.finish()?, report))
     }

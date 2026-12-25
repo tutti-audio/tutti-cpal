@@ -12,7 +12,7 @@ use cpal::{
     SupportedStreamConfigRange,
 };
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type OutputCallback = Box<dyn FnMut(&mut Data, &OutputCallbackInfo) + Send>;
 type InputCallback = Box<dyn FnMut(&Data, &InputCallbackInfo) + Send>;
@@ -35,6 +35,8 @@ struct State {
     playing: bool,
     refuse: Option<ErrorKind>,
     now: Duration,
+    /// Where the clock's time passes from, while it is running.
+    since: Option<Instant>,
     buffer_size: Option<u32>,
 }
 
@@ -78,9 +80,19 @@ impl Fake {
         self.state().refuse = Some(kind);
     }
 
-    /// Sets what the stream's clock reads.
+    /// Sets what the stream's clock reads, and leaves it there.
     pub fn set_now(&self, since_origin: Duration) {
-        self.state().now = since_origin;
+        let mut state = self.state();
+        state.now = since_origin;
+        state.since = None;
+    }
+
+    /// Makes the stream's clock go on from `since_origin` as time passes from `start`, as a
+    /// device's does. Two fakes given one `start` keep one time between them.
+    pub fn run_clock(&self, start: Instant, since_origin: Duration) {
+        let mut state = self.state();
+        state.now = since_origin;
+        state.since = Some(start);
     }
 
     /// Sets the buffer size the stream states; it states none until then.
@@ -254,7 +266,9 @@ impl StreamTrait for FakeStream {
     }
 
     fn now(&self) -> StreamInstant {
-        instant(self.0.state().now)
+        let state = self.0.state();
+        let passed = state.since.map_or(Duration::ZERO, |start| start.elapsed());
+        instant(state.now + passed)
     }
 
     fn buffer_size(&self) -> Result<cpal::FrameCount, Error> {
