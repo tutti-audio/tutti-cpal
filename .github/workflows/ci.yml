@@ -1,0 +1,115 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - run: rustup show
+      - run: cargo fmt --all --check
+      # Every tutti-audio repository is in Cargo.lock at one revision, or its types do not unify.
+      - run: ci/check-revisions.sh Cargo.lock
+      - run: ci/check-revisions-test.sh
+      - run: cargo clippy --workspace --all-targets --no-default-features --locked
+      - run: cargo test --workspace --no-default-features --locked
+      - run: cargo doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  # The callback's code and the examples, on each system with a native backend. No step opens a
+  # device.
+  platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - run: rustup show
+      - run: cargo clippy --workspace --all-targets --locked
+      - run: cargo test --workspace --locked
+
+  # The other Linux hosts, which need their libraries.
+  linux-hosts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev libdbus-1-dev libclang-dev pkg-config
+      - run: rustup show
+      - run: cargo clippy -p tutti-cpal --features jack,pipewire,pulseaudio,realtime-dbus --locked
+
+  # The WebAudio host. The tests and their fake device are for native targets.
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo clippy -p tutti-cpal --features wasm-bindgen --target wasm32-unknown-unknown --locked
+
+  # `cfg(docsrs)` is how docs.rs builds the docs: it needs nightly (`feature(doc_cfg)`).
+  docsrs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo +nightly doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: --cfg docsrs -D warnings
+
+  # Each dependency's lower bound is a version that builds: resolve every direct
+  # dependency to its minimum and check all targets.
+  min-versions:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: nightly
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo update -Zdirect-minimal-versions
+      - run: cargo check --workspace --all-targets
+
+  # The published package: the files it names exist, and nothing of the development tree
+  # (tests, benches, workflows, the CI configuration) goes with it.
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: |
+          files=$(cargo package -p tutti-cpal --list --locked)
+          for required in Cargo.toml README.md LICENSE-MIT LICENSE-APACHE src/lib.rs; do
+            echo "$files" | grep -qx "$required" || { echo "missing from the package: $required"; exit 1; }
+          done
+          if echo "$files" | grep -E '^(tests|benches|\.github)/|^(deny\.toml|release-plz\.toml|rust-toolchain\.toml)$'; then
+            echo "development files in the package"; exit 1
+          fi
+
+  # Licences, advisories, bans and sources of the dependency tree, from deny.toml.
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The binary, not the Docker action: the action pulls its image from Docker Hub, which
+      # refuses the runners at times. Same deny.toml, same version as a local `cargo deny`.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.20.2
+      - run: cargo deny check

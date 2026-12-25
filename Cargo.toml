@@ -1,0 +1,37 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "testing/*"]
+
+[workspace.package]
+edition = "2024"
+# Equals the pinned development toolchain in `rust-toolchain.toml`.
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/tutti-audio/tutti-cpal"
+
+[workspace.dependencies]
+# The sibling repositories are git dependencies, pinned by revision, until they are on
+# crates.io. The crates of one repository share one revision.
+tutti-graph = { git = "https://github.com/tutti-audio/tutti-graph", rev = "02216dd26c4b260d10d91764e73a8aa419f7e9da", version = "0.1.0" }
+tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "5ba5af1729552df9b686dbcba6433aa4e1d9e856", version = "0.1.0", default-features = false }
+# The sound card.
+cpal = { version = "0.18.2", default-features = false }
+# The `Error` derive.
+thiserror = "2"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+
+# `cfg(docsrs)` (docs.rs) is set from outside the build.
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
+missing_docs = "warn"
+missing_debug_implementations = "deny"
+unreachable_pub = "deny"
+
+[workspace.lints.clippy]
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+debug_assert_with_mut_call = "warn"
+undocumented_unsafe_blocks = "warn"

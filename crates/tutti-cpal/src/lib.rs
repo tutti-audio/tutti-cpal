@@ -1,0 +1,26 @@
+#![doc = include_str!("../README.md")]
+#![forbid(unsafe_code)]
+
+#[cfg(not(target_has_atomic = "64"))]
+compile_error!(
+    "tutti-cpal needs native 64-bit atomics: it runs a graph in a device's callback and \
+     reads its counts from another thread. There is no pure form of it: code with no audio \
+     thread calls Renderer::render itself."
+);
+
+mod error;
+mod format;
+mod home;
+mod output;
+mod routing;
+
+pub use error::{OpenError, OpenErrorKind};
+pub use output::Output;
+pub use routing::Routing;
+
+/// The devices, hosts and stream settings in this crate's signatures.
+pub use cpal;
+/// The channel counts in this crate's signatures.
+pub use tutti_buffers;
+/// The `Renderer`, node keys and units in this crate's signatures.
+pub use tutti_graph;
