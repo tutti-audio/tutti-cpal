@@ -26,7 +26,7 @@ fn until_lost(output: &Output<f32>) {
     let mut stall = StallTimer::new(Duration::from_secs(2));
     loop {
         thread::sleep(Duration::from_millis(100));
-        while let Ok(event) = output.try_recv() {
+        while let Some(event) = output.next_event() {
             match event {
                 Event::Notice(error) => println!("{error}"),
                 gone => return println!("{gone:?}"),

@@ -1,6 +1,9 @@
 //! A device feeding an inlet.
 
 use crate::rig::{config, speaker};
+use std::future::Future;
+use std::pin::pin;
+use std::task::{Context, Waker};
 use std::time::Duration;
 use tutti_cpal::cpal::{Error, ErrorKind, I24, SampleFormat, SizedSample};
 use tutti_cpal::tutti_graph::{
@@ -250,7 +253,7 @@ fn a_capture_callback_does_not_allocate_or_free_even_once_its_inlet_is_gone() {
     drop(mic);
     assert_no_alloc::assert_no_alloc(|| capture(&fake, &buffer));
     fake.error(Error::new(ErrorKind::DeviceNotAvailable));
-    assert!(matches!(input.try_recv(), Ok(Event::Lost(_))));
+    assert!(matches!(input.next_event(), Some(Event::Lost(_))));
     fake.error(Error::new(ErrorKind::Xrun));
     assert_eq!(input.status().xruns, 1);
 }
@@ -297,4 +300,23 @@ fn a_device_frame_counts_on_from_an_earlier_stream_of_the_writer() {
     assert_eq!(status.accepted_frame(Frame::new(0)), Some(100));
     assert_eq!(status.accepted_frame(Frame::new(9)), Some(109));
     assert_eq!(status.accepted_frame(Frame::new(10)), None);
+}
+
+#[test]
+fn an_input_notifies_of_a_report_and_of_its_close() {
+    let (notifiers, _tick) = tutti_rt_notify::Notifiers::new();
+    let (notifier, mut listener) = notifiers.notifier();
+    let mut notified = || {
+        let mut cx = Context::from_waker(Waker::noop());
+        pin!(listener.notified()).poll(&mut cx).is_ready()
+    };
+    let (_mic, writer) = inlet(ChannelMap::MONO, 64);
+    let fake = Fake::new();
+    let input = open(&fake, 1, SampleFormat::F32, &[0], writer).with_notify(notifier);
+    assert!(notified());
+    fake.error(Error::new(ErrorKind::DeviceNotAvailable));
+    assert!(notified() && !input.is_closed());
+    fake.drop_callbacks();
+    assert!(notified() && input.is_closed());
+    assert!(matches!(input.next_event(), Some(Event::Lost(_))));
 }

@@ -1,9 +1,10 @@
 //! What a stream reports, from whichever thread the backend reports it on, to the control side.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
+use std::sync::atomic::{AtomicBool, Ordering, fence};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Arc, OnceLock, Weak};
 use tutti_rt_metrics::SharedCounter;
+use tutti_rt_notify::Notifier;
 
 /// The notices kept until the app reads them.
 const NOTICES: usize = 16;
@@ -29,6 +30,18 @@ pub(crate) struct Report {
     lost: SyncSender<cpal::Error>,
     notices: SyncSender<cpal::Error>,
     shared: Shared,
+    /// Dropped with the last of the backend's callbacks.
+    _open: Arc<Open>,
+}
+
+/// What the callbacks hold together: the control side sees by its count that they are gone, and
+/// its drop, which comes after the count is 0, notifies the app.
+struct Open(Shared);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.notify();
+    }
 }
 
 /// The counts and the flag both sides read.
@@ -37,6 +50,7 @@ struct Shared {
     panicked: Arc<AtomicBool>,
     xruns: SharedCounter<u64>,
     events_lost: SharedCounter<u64>,
+    notifier: Arc<OnceLock<Notifier>>,
 }
 
 /// The control side.
@@ -44,6 +58,7 @@ pub(crate) struct Events {
     lost: Receiver<cpal::Error>,
     notices: Receiver<cpal::Error>,
     shared: Shared,
+    open: Weak<Open>,
 }
 
 pub(crate) fn channel() -> (Report, Events) {
@@ -54,16 +69,20 @@ pub(crate) fn channel() -> (Report, Events) {
         panicked: Arc::new(AtomicBool::new(false)),
         xruns: SharedCounter::new(),
         events_lost: SharedCounter::new(),
+        notifier: Arc::new(OnceLock::new()),
+    };
+    let open = Arc::new(Open(shared.clone()));
+    let events = Events {
+        lost,
+        notices,
+        shared: shared.clone(),
+        open: Arc::downgrade(&open),
     };
     let report = Report {
         lost: lost_sender,
         notices: notice_sender,
-        shared: shared.clone(),
-    };
-    let events = Events {
-        lost,
-        notices,
         shared,
+        _open: open,
     };
     (report, events)
 }
@@ -86,24 +105,61 @@ impl Report {
         if queue.try_send(error).is_err() {
             self.shared.events_lost.add(1);
         }
+        self.shared.notify();
     }
 
     /// The callback panicked.
     pub(crate) fn panicked(&self) {
         self.shared.panicked.store(true, Ordering::Release);
+        self.shared.notify();
+    }
+}
+
+impl Shared {
+    /// Notifies the app, if it gave a notifier.
+    fn notify(&self) {
+        // Against `Events::notify_with`: either this sees its notifier, or its own notification
+        // comes after what was reported here.
+        fence(Ordering::SeqCst);
+        if let Some(notifier) = self.notifier.get() {
+            notifier.notify();
+        }
     }
 }
 
 impl Events {
     /// A panic, then the loss of the stream, then the oldest notice.
-    pub(crate) fn try_recv(&self) -> Result<Event, TryRecvError> {
+    pub(crate) fn next_event(&self) -> Option<Event> {
         if self.shared.panicked.swap(false, Ordering::Acquire) {
-            return Ok(Event::Panicked);
+            return Some(Event::Panicked);
         }
         if let Ok(error) = self.lost.try_recv() {
-            return Ok(Event::Lost(error));
+            return Some(Event::Lost(error));
         }
-        self.notices.try_recv().map(Event::Notice)
+        self.notices.try_recv().ok().map(Event::Notice)
+    }
+
+    /// Whether the backend has dropped its callbacks.
+    pub(crate) fn is_closed(&self) -> bool {
+        let closed = self.open.strong_count() == 0;
+        if closed {
+            // What they reported is there to read.
+            fence(Ordering::Acquire);
+        }
+        closed
+    }
+
+    /// Has each report notify `notifier` from here on, and notifies it once for those before.
+    ///
+    /// # Panics
+    ///
+    /// On a second notifier.
+    pub(crate) fn notify_with(&self, notifier: Notifier) {
+        assert!(
+            self.shared.notifier.set(notifier).is_ok(),
+            "the stream has a notifier already"
+        );
+        self.shared.notify();
     }
 
     pub(crate) fn xruns(&self) -> u64 {

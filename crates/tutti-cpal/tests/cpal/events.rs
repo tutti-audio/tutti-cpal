@@ -1,21 +1,24 @@
 //! What a stream reports.
 
-use crate::rig::{Signal, play, ramp, speaker};
+use crate::rig::{Rig, Signal, play, ramp, speaker};
+use std::future::Future;
+use std::pin::pin;
 use std::sync::Arc;
-use std::sync::mpsc::TryRecvError;
+use std::task::{Context, Waker};
 use tutti_cpal::cpal::{Error, ErrorKind, SampleFormat};
 use tutti_cpal::tutti_graph::ChannelMap;
 use tutti_cpal::{Event, Routing};
 use tutti_cpal_testing::Fake;
+use tutti_rt_notify::{Listener, Notifiers};
 
 fn front() -> Routing {
     Routing::new().connect(speaker(), 0, 0)
 }
 
-fn kind(event: Result<Event, TryRecvError>) -> (bool, ErrorKind) {
+fn kind(event: Option<Event>) -> (bool, ErrorKind) {
     match event {
-        Ok(Event::Lost(error)) => (true, error.kind()),
-        Ok(Event::Notice(error)) => (false, error.kind()),
+        Some(Event::Lost(error)) => (true, error.kind()),
+        Some(Event::Notice(error)) => (false, error.kind()),
         other => panic!("{other:?}"),
     }
 }
@@ -23,14 +26,14 @@ fn kind(event: Result<Event, TryRecvError>) -> (bool, ErrorKind) {
 #[test]
 fn an_error_is_a_loss_a_notice_or_a_counted_xrun() {
     let rig = play(ChannelMap::MONO, ramp(), 1, SampleFormat::F32, front());
-    assert!(matches!(rig.output.try_recv(), Err(TryRecvError::Empty)));
+    assert!(rig.output.next_event().is_none());
     for lost in [
         ErrorKind::DeviceNotAvailable,
         ErrorKind::StreamInvalidated,
         ErrorKind::HostUnavailable,
     ] {
         rig.fake.error(Error::new(lost));
-        assert_eq!(kind(rig.output.try_recv()), (true, lost));
+        assert_eq!(kind(rig.output.next_event()), (true, lost));
     }
     for notice in [
         ErrorKind::DeviceChanged,
@@ -38,11 +41,11 @@ fn an_error_is_a_loss_a_notice_or_a_counted_xrun() {
         ErrorKind::BackendError,
     ] {
         rig.fake.error(Error::new(notice));
-        assert_eq!(kind(rig.output.try_recv()), (false, notice));
+        assert_eq!(kind(rig.output.next_event()), (false, notice));
     }
     rig.fake.error(Error::new(ErrorKind::Xrun));
     rig.fake.error(Error::new(ErrorKind::Xrun));
-    assert!(matches!(rig.output.try_recv(), Err(TryRecvError::Empty)));
+    assert!(rig.output.next_event().is_none());
     let status = rig.output.status();
     assert_eq!((status.xruns, status.events_lost), (2, 0));
 }
@@ -56,7 +59,7 @@ fn a_flood_of_notices_does_not_hide_the_loss() {
     rig.fake.error(Error::new(ErrorKind::DeviceNotAvailable));
     assert_eq!(rig.output.status().events_lost, 100 - 16);
     assert_eq!(
-        kind(rig.output.try_recv()),
+        kind(rig.output.next_event()),
         (true, ErrorKind::DeviceNotAvailable)
     );
 }
@@ -90,11 +93,75 @@ fn an_error_from_inside_the_data_callback_is_taken_without_allocating() {
     assert_no_alloc::assert_no_alloc(|| rig.call(&mut buffer));
     assert_eq!(rig.output.status().xruns, 1);
     assert_eq!(
-        kind(rig.output.try_recv()),
+        kind(rig.output.next_event()),
         (true, ErrorKind::DeviceNotAvailable)
     );
     assert_eq!(
-        kind(rig.output.try_recv()),
+        kind(rig.output.next_event()),
         (false, ErrorKind::DeviceChanged)
     );
+}
+
+/// Whether `listener` was notified since it was last asked.
+fn notified(listener: &mut Listener) -> bool {
+    let mut cx = Context::from_waker(Waker::noop());
+    pin!(listener.notified()).poll(&mut cx).is_ready()
+}
+
+#[test]
+fn a_report_notifies_and_an_xrun_does_not() {
+    let (notifiers, _tick) = Notifiers::new();
+    let (notifier, mut listener) = notifiers.notifier();
+    let Rig { output, fake, .. } = play(ChannelMap::MONO, ramp(), 1, SampleFormat::F32, front());
+    // Reported before there is a notifier.
+    fake.error(Error::new(ErrorKind::DeviceChanged));
+    let output = output.with_notify(notifier);
+    assert!(notified(&mut listener));
+    assert!(output.next_event().is_some());
+    fake.error(Error::new(ErrorKind::Xrun));
+    assert!(!notified(&mut listener));
+    fake.error(Error::new(ErrorKind::DeviceNotAvailable));
+    assert!(notified(&mut listener));
+    assert!(output.next_event().is_some());
+    assert!(!output.is_closed());
+}
+
+#[test]
+fn a_report_notifies_without_allocating() {
+    let (notifiers, _tick) = Notifiers::new();
+    let (notifier, mut listener) = notifiers.notifier();
+    let Rig { output, fake, .. } = play(ChannelMap::MONO, ramp(), 1, SampleFormat::F32, front());
+    let _output = output.with_notify(notifier);
+    assert!(notified(&mut listener));
+    let error = Error::new(ErrorKind::DeviceNotAvailable);
+    assert_no_alloc::assert_no_alloc(|| fake.error(error));
+    assert!(notified(&mut listener));
+}
+
+#[test]
+#[should_panic(expected = "a notifier already")]
+fn a_second_notifier_panics() {
+    let (notifiers, _tick) = Notifiers::new();
+    let Rig { output, .. } = play(ChannelMap::MONO, ramp(), 1, SampleFormat::F32, front());
+    let output = output.with_notify(notifiers.notifier().0);
+    let _ = output.with_notify(notifiers.notifier().0);
+}
+
+#[test]
+fn a_stream_is_closed_once_its_callbacks_are_gone_and_keeps_its_last_report() {
+    let (notifiers, _tick) = Notifiers::new();
+    let (notifier, mut listener) = notifiers.notifier();
+    let Rig { output, fake, .. } = play(ChannelMap::MONO, ramp(), 1, SampleFormat::F32, front());
+    let output = output.with_notify(notifier);
+    fake.error(Error::new(ErrorKind::DeviceNotAvailable));
+    assert!(notified(&mut listener));
+    assert!(!output.is_closed());
+    fake.drop_callbacks();
+    assert!(notified(&mut listener), "closing notifies");
+    assert!(output.is_closed());
+    assert_eq!(
+        kind(output.next_event()),
+        (true, ErrorKind::DeviceNotAvailable)
+    );
+    assert!(output.next_event().is_none());
 }

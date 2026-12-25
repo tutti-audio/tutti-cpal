@@ -46,6 +46,10 @@ impl Guard {
 mod tests {
     use super::*;
     use crate::events::{Event, channel};
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::{Context, Waker};
+    use tutti_rt_notify::Notifiers;
 
     #[test]
     fn a_panic_silences_the_buffer_and_the_work_is_not_entered_again() {
@@ -58,10 +62,28 @@ mod tests {
         });
         assert_eq!(buffer, [0.0; 4]);
         assert!(guard.is_blown());
-        assert!(matches!(events.try_recv(), Ok(Event::Panicked)));
-        assert!(events.try_recv().is_err());
+        assert!(matches!(events.next_event(), Some(Event::Panicked)));
+        assert!(events.next_event().is_none());
 
         guard.run(&mut buffer, 0.0, &report, |buffer| buffer.fill(1.0));
         assert_eq!(buffer, [0.0; 4]);
+    }
+
+    #[test]
+    fn a_panic_notifies() {
+        let (notifiers, _tick) = Notifiers::new();
+        let (notifier, mut listener) = notifiers.notifier();
+        let mut notified = || {
+            let mut cx = Context::from_waker(Waker::noop());
+            pin!(listener.notified()).poll(&mut cx).is_ready()
+        };
+        let (report, events) = channel();
+        events.notify_with(notifier);
+        assert!(notified() && !notified());
+        Guard::new().run(&mut [0.0_f32; 4], 0.0, &report, |_| {
+            panic!("in the callback")
+        });
+        assert!(notified());
+        assert!(matches!(events.next_event(), Some(Event::Panicked)));
     }
 }

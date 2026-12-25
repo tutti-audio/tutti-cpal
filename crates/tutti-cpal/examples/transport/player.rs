@@ -92,7 +92,7 @@ impl Player {
     /// Commands that named a time already past, and transport changes the metronome was told
     /// of after it had rendered their frame.
     pub(crate) fn late(&self) -> (u64, u64) {
-        let lost = self.metronome.transport_losses.get().lost;
+        let lost = self.metronome.readings.transport_losses.get().lost;
         (self.machine.late_commands(), lost)
     }
 }
