@@ -5,7 +5,7 @@ use web_time::Instant;
 
 /// Says when a playing stream has stopped calling back. Some backends repeat errors without
 /// naming the loss of the device, or report nothing at all; an app that polls this beside
-/// [`try_recv`](crate::Output::try_recv) sees the loss either way.
+/// [`next_event`](crate::Output::next_event) sees the loss either way.
 ///
 /// It reads no clock: each poll is given the time. A paused stream does not call back, so do not
 /// poll while paused, and start a new timer for a new stream.

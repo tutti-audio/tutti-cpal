@@ -35,5 +35,7 @@ pub use tutti_buffers;
 pub use tutti_graph;
 /// The `InletWriter` in this crate's signatures.
 pub use tutti_nodes_inlet;
+/// The `Notifier` in this crate's signatures.
+pub use tutti_rt_notify;
 /// The `Instant` in this crate's signatures.
 pub use web_time;

@@ -208,8 +208,8 @@ impl<W: Write + Seek> Recorder<W> {
     /// Drains the tap into the file, and says whether the take is complete. Call it regularly:
     /// the tap's ring holds a second.
     pub(crate) fn tick(&mut self, now: Instant) -> Result<bool, Box<dyn Error>> {
-        for stream in [self.output.try_recv(), self.input.try_recv()] {
-            if let Ok(event @ (Event::Lost(_) | Event::Panicked)) = stream {
+        for stream in [self.output.next_event(), self.input.next_event()] {
+            if let Some(event @ (Event::Lost(_) | Event::Panicked)) = stream {
                 return Err(format!("a stream is gone: {event:?}").into());
             }
         }

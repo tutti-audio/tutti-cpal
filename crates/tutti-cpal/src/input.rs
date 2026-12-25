@@ -7,11 +7,11 @@ use crate::home::{self, Home, Lodging};
 use crate::status::{self, InputCounts, InputStatus, InputTally, Readings};
 use crate::{Event, OpenError, OpenErrorKind, StopError};
 use cpal::traits::{DeviceTrait, StreamTrait};
-use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 use tutti_buffers::{Interleaved, Sample};
 use tutti_graph::Float;
 use tutti_nodes_inlet::InletWriter;
+use tutti_rt_notify::Notifier;
 use tutti_rt_scope::RealtimeScope;
 use web_time::Instant;
 
@@ -70,7 +70,7 @@ impl<F: Float> Input<F> {
         channels: &[u16],
         writer: InletWriter<F>,
     ) -> Result<Self, OpenError<InletWriter<F>>> {
-        let rate = writer.rate();
+        let rate = writer.sample_rate();
         let inlet = writer.map().channels().count();
         let refusal = if f64::from(config.sample_rate) != rate.get() {
             Some(OpenErrorKind::Rate {
@@ -162,14 +162,32 @@ impl<F: Float> Input<F> {
         status
     }
 
-    /// What the stream reported next, as [`Output::try_recv`](crate::Output::try_recv).
+    /// What the stream reported next, as [`Output::next_event`](crate::Output::next_event).
+    #[must_use]
+    pub fn next_event(&self) -> Option<Event> {
+        self.events.next_event()
+    }
+
+    /// Whether the stream reports nothing more, as [`Output::is_closed`](crate::Output::is_closed).
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.events.is_closed()
+    }
+
+    /// The stream, which from here on notifies `notifier` when it reports something and when it
+    /// [closes](Self::is_closed), for an app that would rather be woken than ask regularly. It is
+    /// notified once at the start too, for what was reported before.
     ///
-    /// # Errors
+    /// Several reports can be one wake-up, so call [`next_event`](Self::next_event) until it is
+    /// `None` each time. An [xrun](crate::InputStatus::xruns) is counted and does not notify.
     ///
-    /// [`TryRecvError::Empty`] when there is nothing to read, and
-    /// [`TryRecvError::Disconnected`] when the backend has dropped its error callback.
-    pub fn try_recv(&self) -> Result<Event, TryRecvError> {
-        self.events.try_recv()
+    /// # Panics
+    ///
+    /// If the stream has a notifier already.
+    #[must_use]
+    pub fn with_notify(self, notifier: Notifier) -> Self {
+        self.events.notify_with(notifier);
+        self
     }
 
     /// Stops the stream and returns the writer, to open the next one with.
