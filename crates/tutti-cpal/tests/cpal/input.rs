@@ -169,6 +169,11 @@ fn an_input_status_counts_and_states_when_a_frame_was_captured() {
     assert!(before - ms(20) <= captured && captured <= after - ms(20));
     assert_eq!(status.captured_at(Frame::new(0)), Some(captured - ms(10)));
 
+    // And back: the frame captured at an instant.
+    assert_eq!(status.frame_at(captured), Some(Frame::new(480)));
+    assert_eq!(status.frame_at(captured - ms(10)), Some(Frame::new(0)));
+    assert_eq!(status.frame_at(captured - ms(11)), None);
+
     // A capture time after the callback's is no time.
     fake.input(&[0.0_f32; 2], ms(2000), ms(2001));
     assert_eq!(input.status().latency, None);
@@ -241,4 +246,27 @@ fn a_capture_callback_does_not_allocate_or_free_even_once_its_inlet_is_gone() {
     assert!(matches!(input.try_recv(), Ok(Event::Lost(_))));
     fake.error(Error::new(ErrorKind::Xrun));
     assert_eq!(input.status().xruns, 1);
+}
+
+#[test]
+fn a_device_frame_has_the_number_the_inlet_counts_past_a_drop() {
+    let (mut mic, writer) = inlet(ChannelMap::MONO, 500);
+    let fake = Fake::new();
+    let input = open(&fake, 1, SampleFormat::F32, &[0], writer);
+    let buffer: Vec<f32> = (0..600).map(value).collect();
+    capture(&fake, &buffer[..400]);
+    assert_eq!(input.status().accepted_frame(Frame::new(399)), Some(399));
+    assert_eq!(input.status().accepted_frame(Frame::new(400)), None);
+    // 100 of these fit, and 100 are dropped.
+    capture(&fake, &buffer[400..]);
+    for frame in [0, 399, 450, 599] {
+        assert_eq!(input.status().accepted_frame(Frame::new(frame)), None);
+    }
+    assert_eq!(mic.render(500), [buffer[..500].to_vec()]);
+    capture(&fake, &buffer[..10]);
+    let status = input.status();
+    // Device frame 600 is the 501st the writer accepted.
+    assert_eq!(status.accepted_frame(Frame::new(600)), Some(500));
+    assert_eq!(status.accepted_frame(Frame::new(609)), Some(509));
+    assert_eq!(status.accepted_frame(Frame::new(610)), None);
 }

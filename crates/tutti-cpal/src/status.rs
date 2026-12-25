@@ -118,6 +118,10 @@ pub struct InputStatus {
     pub latency: Option<Duration>,
     /// From the newest callback with a capture time.
     captured: Option<Anchor>,
+    /// The device frames of the callbacks that have ended.
+    done: u64,
+    /// The end of the newest callback that dropped frames.
+    drop_end: u64,
 }
 
 impl InputStatus {
@@ -126,6 +130,26 @@ impl InputStatus {
     #[must_use]
     pub fn captured_at(&self, frame: Frame) -> Option<Instant> {
         self.captured?.instant_of(frame)
+    }
+
+    /// The frame captured at `at`, to the nearest frame, by the same rule as
+    /// [`captured_at`](Self::captured_at); `None` also for a time before frame 0.
+    #[must_use]
+    pub fn frame_at(&self, at: Instant) -> Option<Frame> {
+        self.captured?.frame_at(at)
+    }
+
+    /// The number the inlet knows device frame `frame` by, which is what an
+    /// [`InletPosition`](tutti_nodes_inlet::InletPosition)'s `input` counts: the frames its
+    /// writer accepted before it. It counts this stream's frames; a writer that fed an earlier
+    /// stream carries on from that stream's `frames - dropped`.
+    ///
+    /// `None` for a frame whose callback has not ended, and for one in or before the newest
+    /// callback that dropped frames, whose number this reading cannot tell.
+    #[must_use]
+    pub fn accepted_frame(&self, frame: Frame) -> Option<u64> {
+        let frame = frame.get();
+        (self.drop_end <= frame && frame < self.done).then(|| frame - self.dropped)
     }
 }
 
@@ -363,6 +387,8 @@ pub(crate) struct InputCounts {
     latency_nanos: u64,
     timed_frame: u64,
     capture_nanos: u64,
+    done: u64,
+    drop_end: u64,
 }
 
 /// The input callback's side.
@@ -403,6 +429,10 @@ impl InputTally {
         let counts = &mut self.counts;
         counts.busy_nanos = counts.busy_nanos.saturating_add(nanos(took));
         counts.dropped = counts.dropped.saturating_add(dropped);
+        counts.done = counts.frames;
+        if dropped > 0 {
+            counts.drop_end = counts.frames;
+        }
         self.cell.write(*counts);
     }
 }
@@ -427,6 +457,8 @@ impl Readings<InputCounts> {
             latency: (counts.latency_nanos != NONE)
                 .then(|| Duration::from_nanos(counts.latency_nanos)),
             captured,
+            done: counts.done,
+            drop_end: counts.drop_end,
         }
     }
 }

@@ -253,10 +253,10 @@ impl<F: Float> Render<F> {
                         .iter_mut()
                         .skip(usize::from(connection.to))
                         .step_by(width);
-                    // A run at a time: a conversion of a run costs a fraction of one value by
-                    // value, which shows at many channels.
-                    for values in plane.chunks(RUN) {
-                        let mut converted = [<D::Tutti as Sample>::SILENCE; RUN];
+                    // A chunk at a time: converting one costs a fraction of converting it
+                    // value by value, which shows at many channels.
+                    for values in plane.chunks(CHUNK) {
+                        let mut converted = [<D::Tutti as Sample>::SILENCE; CHUNK];
                         let converted = &mut converted[..values.len()];
                         // The two slices are as long as each other, so this does not fail.
                         clipped += tutti_buffers::convert(values, converted).unwrap_or(0);
@@ -277,7 +277,7 @@ impl<F: Float> Render<F> {
 }
 
 /// The values converted at once.
-const RUN: usize = 64;
+const CHUNK: usize = 64;
 
 /// Builds the stream with the callback for one device format.
 struct Build<'a, F: Float> {
