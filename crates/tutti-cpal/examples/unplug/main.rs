@@ -3,16 +3,16 @@
 //!
 //! `cargo run --example unplug`
 
+#[path = "../sine/patch.rs"]
+mod patch;
+
+use patch::{Patch, SPEAKER, patch};
 use std::thread;
 use std::time::Duration;
 use tutti_cpal::cpal::traits::{DeviceTrait, HostTrait};
-use tutti_cpal::tutti_graph::{ChannelMap, Graph, NodeKey, Port, Renderer, SampleRate, Wire};
+use tutti_cpal::tutti_graph::SampleRate;
 use tutti_cpal::web_time::Instant;
 use tutti_cpal::{Event, Output, Routing, StallTimer, cpal};
-use tutti_nodes_oscillator::{Oscillator, OscillatorWave};
-use tutti_units::{Amplitude, Hz};
-
-const SPEAKER: NodeKey = NodeKey::new(2);
 
 /// The default output device, its configuration and its sample format.
 fn default_output() -> Option<(cpal::Device, cpal::StreamConfig, cpal::SampleFormat)> {
@@ -43,19 +43,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The graph keeps the first device's rate, and every later stream is opened at it.
     let graph_rate = config.sample_rate;
     let rate = SampleRate::new(f64::from(graph_rate)).ok_or("no sample rate")?;
-    let parts = Graph::<f32>::builder().sample_rate(rate).build()?;
-    let mut graph = parts.graph;
+    // `graph` is bound before the streams, so it goes after them: they hold its renderer.
+    let Patch {
+        mut renderer,
+        graph: _graph,
+    } = patch(rate)?;
 
-    let amplitude = Amplitude::new(0.01).ok_or("no amplitude")?;
-    let (sine, _controls) = Oscillator::new(OscillatorWave::Sine, Hz::new(440.0), amplitude);
-    let oscillator = NodeKey::new(1);
-    let added = graph.add(oscillator, sine).map_err(|e| e.to_string())?;
-    let [out] = added.audio_outputs().indices()?;
-    let sink = graph.add_output(SPEAKER, ChannelMap::MONO)?;
-    graph.connect(Wire::audio(Port::new(oscillator, out), sink))?;
-    graph.commit()?;
-
-    let mut renderer: Renderer<f32> = parts.renderer;
     loop {
         let Some((device, mut config, format)) = default_output() else {
             thread::sleep(Duration::from_secs(1));

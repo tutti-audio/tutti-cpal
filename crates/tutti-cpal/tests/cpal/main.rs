@@ -9,6 +9,7 @@ mod realtime;
 mod record;
 mod rig;
 mod routing;
+mod sine;
 mod stall;
 mod status;
 mod stop;
