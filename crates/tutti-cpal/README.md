@@ -8,7 +8,8 @@ to the device's channels and the graph's `Renderer`. It resamples and downmixes 
 that is not the graph's is refused. `Input::open` feeds a device into an inlet of the graph.
 Which device to open, and what to do when it goes, is the app's.
 
-The `sine`, `microphone` and `unplug` examples show the three together with a graph.
+The `sine`, `microphone` and `unplug` examples show the three together with a graph, and
+`transport` a metronome under a transport.
 
 ## License
 

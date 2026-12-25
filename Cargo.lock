@@ -1656,11 +1656,14 @@ dependencies = [
  "tutti-graph",
  "tutti-nodes-gain",
  "tutti-nodes-inlet",
+ "tutti-nodes-metronome",
  "tutti-nodes-oscillator",
  "tutti-rt-metrics",
  "tutti-rt-panic",
  "tutti-rt-scope",
  "tutti-rt-seqlock",
+ "tutti-tempo",
+ "tutti-timeline",
  "tutti-units",
  "web-time",
 ]
@@ -2045,6 +2048,24 @@ dependencies = [
  "tutti-midi-effects",
  "tutti-rt-metrics",
  "tutti-ump",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-nodes-metronome"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-nodes?rev=abfdc439501e1a24ff25d48a9e2916981cf566c8#abfdc439501e1a24ff25d48a9e2916981cf566c8"
+dependencies = [
+ "arc-lend",
+ "tutti-buffers",
+ "tutti-dsp-interpolation",
+ "tutti-dsp-synthesis",
+ "tutti-graph-node",
+ "tutti-nodes-control",
+ "tutti-nodes-idle",
+ "tutti-param",
+ "tutti-rt-metrics",
+ "tutti-timeline",
  "tutti-units",
 ]
 

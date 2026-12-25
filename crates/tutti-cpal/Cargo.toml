@@ -52,6 +52,9 @@ web-time = { workspace = true }
 tutti-nodes-oscillator = { workspace = true }
 tutti-nodes-gain = { workspace = true }
 tutti-units = { workspace = true }
+tutti-nodes-metronome = { workspace = true }
+tutti-timeline = { workspace = true }
+tutti-tempo = { workspace = true }
 tutti-cpal-testing = { path = "../../testing/tutti-cpal-testing" }
 assert_no_alloc = { version = "1.1.2", default-features = false }
 

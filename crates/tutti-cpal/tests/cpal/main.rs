@@ -10,6 +10,7 @@ mod routing;
 mod stall;
 mod status;
 mod stop;
+mod transport;
 
 #[global_allocator]
 static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
