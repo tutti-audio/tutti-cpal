@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::time::Duration;
 use tutti_cpal::tutti_buffers::{ChannelCount, ChannelMap, Interleaved, PlanesMut, SignalSpec};
 use tutti_cpal::tutti_graph::{Frame, Graph, NodeKey, Port, SampleRate, Samples, Wire};
-use tutti_cpal::tutti_nodes_inlet::{FollowReadings, FollowingInlet, OUTPUT_DELAY};
+use tutti_cpal::tutti_nodes_inlet::{FollowReadings, FollowingInlet};
 use tutti_cpal::web_time::Instant;
 use tutti_cpal::{Event, Input, Output, Routing, StallTimer, cpal};
 use tutti_nodes_gain::Gain;
@@ -222,11 +222,9 @@ impl<W: Write + Seek> Recorder<W> {
     }
 
     /// The frames from an output frame to the stamp of what was played against it: out to the
-    /// speaker, in from the microphone, and through the inlet's ring and resampler. The ring is
-    /// measured, not taken as its target: the loop moves it there at 1000 ppm at most, so it is
-    /// short of the target for the first minute of a stream. A device callback brings its frames
-    /// at once, and the input states its latency for the first of them, so the newest in the
-    /// ring is on average half a callback newer than these add up to. The result is good to
+    /// speaker, in from the microphone, and through the inlet. A device callback brings its
+    /// frames at once, and the input states its latency for the first of them, so the newest in
+    /// the ring is on average half a callback newer than these add up to. The result is good to
     /// about a callback of either device.
     fn delay(&self) -> u64 {
         let frames = |latency: Option<Duration>| {
@@ -235,8 +233,7 @@ impl<W: Write + Seek> Recorder<W> {
         let input = self.input.status();
         let period = input.frames / input.callbacks.max(1);
         let there_and_back = frames(self.output.status().latency) + frames(input.latency);
-        let inlet = self.inlet.fill().get() + OUTPUT_DELAY.get();
-        (there_and_back + inlet as u64).saturating_sub(period / 2)
+        (there_and_back + self.inlet.lead().get() as u64).saturating_sub(period / 2)
     }
 
     /// Writes what of `samples`, stamped from `start` on, belongs to the take.

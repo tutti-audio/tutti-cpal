@@ -23,8 +23,8 @@ pub(crate) fn patch(rate: SampleRate) -> Result<Patch, Box<dyn Error>> {
     let parts = Graph::<f32>::builder().sample_rate(rate).build()?;
     let mut graph = parts.graph;
 
-    // The ring is steered towards 2048 frames, which is the delay it adds: more than a callback
-    // of either device brings.
+    // The inlet plays once its ring has 2048 frames and stays that far behind the microphone,
+    // which is the delay it adds: more than a callback of either device brings.
     let (inlet, writer, _readings) = FollowingInlet::new(
         ChannelMap::MONO,
         Samples::new(8192),

@@ -117,10 +117,8 @@ fn a_take_is_one_bar_and_what_was_played_in_time_is_in_its_place() {
         report.xruns,
     ];
     assert_eq!(losses, [0; 5], "{report:?}");
-    // 30 ms in, 20 ms out, the inlet's resampler and the callback or so its ring holds two
-    // seconds in, less half a callback.
-    let ring = report.delay - (1_440 + 960 + 31 - 240);
-    assert!((480..600).contains(&ring), "{report:?}");
+    // 30 ms in, 20 ms out, the inlet's lead, less half a callback.
+    assert_eq!(report.delay, 1_440 + 960 + 2_079 - 240);
     let expected = played - (PERIOD + BAR);
     let found = take.iter().position(|&s| s > 0.25).unwrap();
     assert!(
