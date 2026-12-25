@@ -31,6 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         renderer,
         graph: _graph,
         writer,
+        inlet,
     } = patch(rate)?;
 
     let mut routing = Routing::new();
@@ -51,8 +52,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     thread::sleep(Duration::from_secs(10));
     let status = input.status();
     println!(
-        "{} frames captured, {} dropped",
-        status.frames, status.dropped
+        "{} frames captured, {} dropped, {} lost at the inlet",
+        status.frames,
+        status.dropped,
+        inlet.losses().lost
     );
     Ok(())
 }

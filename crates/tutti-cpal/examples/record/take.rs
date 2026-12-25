@@ -35,8 +35,11 @@ use tutti_wav::Writer;
 pub(crate) const PUNCH_IN: Beat = Beat::new(4.0);
 pub(crate) const PUNCH_OUT: Beat = Beat::new(8.0);
 
-/// The frames the inlet's ring is kept at, more than a callback of either device brings, and
-/// the frames it holds when full.
+/// The frames the inlet starts with in its ring, and the frames the ring holds when full. The
+/// first covers an input callback, a whole output callback and the 48 frames a drift of
+/// 1000 ppm moves in a second, so it is enough for callbacks that add up to 2000 frames. With
+/// larger ones the ring can run dry: each gap is silence in the take, and the report counts
+/// the frames of it.
 const TARGET: Samples = Samples::new(2048);
 const CAPACITY: Samples = Samples::new(8192);
 
