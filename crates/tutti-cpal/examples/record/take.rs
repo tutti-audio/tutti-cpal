@@ -7,9 +7,12 @@
 //!
 //! What is left of the placement is what the devices state: the take is off by what the
 //! output's playback time and the input's capture time are off by, and nothing here can tell.
-//! Frames the input drops while the take runs shorten what follows them, and are counted. Only
-//! the take's start is placed: what follows is the input as the inlet resampled it to the
-//! graph's clock, up to 1000 ppm off while the inlet's loop finds the level of its ring.
+//! Frames the input drops while the take runs shorten what follows them, and are counted.
+//!
+//! Only the take's start is placed. What follows is the input as the inlet resampled it, and
+//! the inlet's loop takes tens of seconds to learn how far apart the two devices' clocks are:
+//! until it has, a sound drifts from its place by that difference, half a millisecond for each
+//! second of the take at 500 ppm.
 
 use std::error::Error;
 use std::io::{Seek, Write};
@@ -249,15 +252,12 @@ impl<W: Write + Seek> Recorder<W> {
         }
         let take = match self.take {
             Some(take) => take,
-            // Placed again at each span until the tap reaches it: the nearer the inlet's pair
-            // is to the frame it is carried to, the less the inlet's ratio can move between.
             None => match self.placed() {
-                Some(first) if first < end => *self.take.insert(Take {
+                Some(first) => *self.take.insert(Take {
                     first,
                     input_dropped: self.input.status().dropped,
                     inlet_lost: self.inlet.losses().lost,
                 }),
-                Some(_) => return Ok(()),
                 // Until its frame has been captured, the take is ahead of what the tap holds.
                 None if start <= self.punches.start + 2 * self.rate.get() as u64 => return Ok(()),
                 None => return Err("the take could not be placed".into()),

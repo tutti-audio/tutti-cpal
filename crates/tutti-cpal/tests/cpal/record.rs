@@ -30,6 +30,8 @@ struct Devices {
     output_late: Duration,
     /// Whether the input states when it captured.
     input_is_timed: bool,
+    /// How much faster the input's clock runs than the output's, in parts per million.
+    drift: f64,
 }
 
 impl Devices {
@@ -41,6 +43,7 @@ impl Devices {
             output_latency: Duration::from_millis(output_ms),
             output_late: Duration::ZERO,
             input_is_timed: true,
+            drift: 0.0,
         }
     }
 }
@@ -106,7 +109,7 @@ impl Room {
     fn call(&mut self, microphone: impl Fn(usize) -> f32) -> bool {
         let devices = self.devices;
         let first = self.input_calls * devices.input_frames;
-        let captured = EPOCH + time(first);
+        let captured = EPOCH + time(first).div_f64(1.0 + devices.drift * 1e-6);
         let arrives = captured + devices.input_latency;
         let frame = self.output_calls * devices.output_frames;
         let plays = EPOCH + devices.input_latency + devices.output_late + time(frame);
@@ -168,7 +171,8 @@ fn pulse_lands_on_its_frame(devices: Devices, into: usize) {
     let answered = punch + into;
     // Output frame `f` is heard at this many frames past `f` on the input's count.
     let apart = devices.input_latency + devices.output_late + devices.output_latency;
-    let pulse = answered + frames(apart);
+    let nominal = (answered + frames(apart)) as f64;
+    let pulse = (nominal * (1.0 + devices.drift * 1e-6)).round() as usize;
     room.until_recorded(&mut recorder, move |n| if n == pulse { 0.9 } else { 0.0 })
         .unwrap();
     let (file, report) = recorder.finish().unwrap();
@@ -200,13 +204,23 @@ fn a_pulse_played_in_time_lands_on_its_frame_of_the_take() {
     pulse_lands_on_its_frame(Devices::new(480, 480, 45, 5), 10_000);
 }
 
-// With one device's callbacks several of the other's, the inlet's ring is off its level on
-// average and the loop resamples by up to 1000 ppm until it is not, so these look near the
-// start of the take, which is what is placed.
+// With one device's callbacks several of the other's, the inlet's ring goes far up and down
+// about its level, and the delay stays where the start put it.
 #[test]
 fn a_take_starts_in_its_place_whatever_the_callbacks_bring() {
-    pulse_lands_on_its_frame(Devices::new(256, 1024, 30, 20), 200);
-    pulse_lands_on_its_frame(Devices::new(1024, 256, 30, 20), 200);
+    pulse_lands_on_its_frame(Devices::new(256, 1024, 30, 20), 10_000);
+    pulse_lands_on_its_frame(Devices::new(1024, 256, 30, 20), 10_000);
+}
+
+// The inlet has not learned the difference this soon, and a sound drifts from its place as the
+// take goes on, so this looks at the start of the take, which is what is placed.
+#[test]
+fn a_take_starts_in_its_place_with_the_devices_clocks_apart() {
+    for drift in [1000.0, -1000.0] {
+        let mut devices = Devices::new(480, 480, 30, 20);
+        devices.drift = drift;
+        pulse_lands_on_its_frame(devices, 200);
+    }
 }
 
 #[test]
