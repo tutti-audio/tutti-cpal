@@ -27,6 +27,11 @@ const CHUNK: usize = 256;
 /// into a [`FollowingInlet`](tutti_nodes_inlet::FollowingInlet), which follows it; a
 /// [`Inlet`](tutti_nodes_inlet::Inlet) suits a device that shares the output's clock.
 ///
+/// The delay from a microphone to the graph's output is three readings: this input's
+/// [`InputStatus::latency`], the inlet's (a following inlet's
+/// [`lead`](tutti_nodes_inlet::FollowReadings::lead)) and the output's
+/// [`Status::latency`](crate::Status::latency), with the graph's own latency between.
+///
 /// The drop waits for the backend as [`Output`](crate::Output)'s does, for at most five
 /// seconds, and past that the writer stays with the backend. On the web it does not wait.
 pub struct Input<F: Float> {

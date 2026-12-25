@@ -102,6 +102,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "atomic_float"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "628d228f918ac3b82fe590352cc719d30664a0c13ca3a60266fe02c7132d480a"
+
+[[package]]
 name = "atomic_refcell"
 version = "0.1.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -896,6 +902,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-complex"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
 name = "num-derive"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1106,6 +1121,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "primal-check"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc0d895b311e3af9902528fbb8f928688abbd95872819320517cc24ca6b2bd08"
+dependencies = [
+ "num-integer",
+]
+
+[[package]]
 name = "proc-macro-crate"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1146,6 +1170,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
+]
+
+[[package]]
+name = "rand_core"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+
+[[package]]
+name = "rand_xoshiro"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "905ba3ffb2d41441ed3382287a8c9d7cde1bdf49c33db808956e9f01ebb13436"
+dependencies = [
+ "rand_core",
+]
+
+[[package]]
+name = "realfft"
+version = "3.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "538895ccf2006b473aafbe8d72770e21038961ab67aae34f3c577485fc703a7d"
+dependencies = [
+ "rustfft",
 ]
 
 [[package]]
@@ -1210,6 +1258,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
 dependencies = [
  "semver",
+]
+
+[[package]]
+name = "rustfft"
+version = "6.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "21db5f9893e91f41798c88680037dba611ca6674703c1a18601b01a72c8adb89"
+dependencies = [
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "primal-check",
+ "strength_reduce",
+ "transpose",
 ]
 
 [[package]]
@@ -1334,6 +1396,12 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "strength_reduce"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe895eb47f22e2ddd4dabc02bce419d2e643c8e3b585c78158b349195bc24d82"
 
 [[package]]
 name = "syn"
@@ -1554,6 +1622,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "transpose"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad61aed86bc3faea4300c7aee358b4c6d0c8d6ccc36524c96e4c92ccf26e77e"
+dependencies = [
+ "num-integer",
+ "strength_reduce",
+]
+
+[[package]]
 name = "tutti-buffers"
 version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-buffers?rev=5ba5af1729552df9b686dbcba6433aa4e1d9e856#5ba5af1729552df9b686dbcba6433aa4e1d9e856"
@@ -1576,11 +1654,14 @@ dependencies = [
  "tutti-buffers",
  "tutti-cpal-testing",
  "tutti-graph",
+ "tutti-nodes-gain",
  "tutti-nodes-inlet",
+ "tutti-nodes-oscillator",
  "tutti-rt-metrics",
  "tutti-rt-panic",
  "tutti-rt-scope",
  "tutti-rt-seqlock",
+ "tutti-units",
  "web-time",
 ]
 
@@ -1589,6 +1670,106 @@ name = "tutti-cpal-testing"
 version = "0.0.0"
 dependencies = [
  "cpal",
+]
+
+[[package]]
+name = "tutti-dsp-chaos"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-dsp?rev=bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660#bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660"
+dependencies = [
+ "tutti-param",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-dsp-fir"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-dsp?rev=bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660#bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660"
+dependencies = [
+ "num-complex",
+ "thiserror 2.0.24",
+ "tutti-buffers",
+ "tutti-dsp-lti",
+ "tutti-dsp-window",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-dsp-interpolation"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-dsp?rev=bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660#bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660"
+dependencies = [
+ "thiserror 2.0.24",
+ "tutti-buffers",
+ "tutti-dsp-window",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-dsp-lti"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-dsp?rev=bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660#bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660"
+dependencies = [
+ "num-complex",
+ "thiserror 2.0.24",
+ "tutti-buffers",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-dsp-noise"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-dsp?rev=bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660#bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660"
+dependencies = [
+ "rand_core",
+ "rand_xoshiro",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-dsp-oscillator"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-dsp?rev=bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660#bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660"
+dependencies = [
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-dsp-section"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-dsp?rev=bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660#bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660"
+dependencies = [
+ "num-complex",
+ "thiserror 2.0.24",
+ "tutti-buffers",
+ "tutti-dsp-interpolation",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-dsp-synthesis"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-dsp?rev=bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660#bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660"
+dependencies = [
+ "num-complex",
+ "realfft",
+ "thiserror 2.0.24",
+ "tutti-buffers",
+ "tutti-dsp-fir",
+ "tutti-dsp-interpolation",
+ "tutti-dsp-noise",
+ "tutti-dsp-oscillator",
+ "tutti-dsp-section",
+ "tutti-dsp-window",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-dsp-window"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-dsp?rev=bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660#bf67c128b3a4e1a0afcda8bc9f2ce59fea7e0660"
+dependencies = [
+ "tutti-units",
 ]
 
 [[package]]
@@ -1811,6 +1992,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "tutti-nodes-control"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-nodes?rev=adbef293c3cd80530e85eb2ded531548380151b4#adbef293c3cd80530e85eb2ded531548380151b4"
+dependencies = [
+ "arc-lend",
+ "thiserror 2.0.24",
+ "tutti-buffers",
+ "tutti-dsp-interpolation",
+ "tutti-graph-node",
+ "tutti-param",
+ "tutti-rt-metrics",
+ "tutti-rt-seqlock",
+ "tutti-rt-slot",
+ "tutti-timeline",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-nodes-gain"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-nodes?rev=adbef293c3cd80530e85eb2ded531548380151b4#adbef293c3cd80530e85eb2ded531548380151b4"
+dependencies = [
+ "tutti-buffers",
+ "tutti-dsp-interpolation",
+ "tutti-graph-node",
+ "tutti-nodes-control",
+ "tutti-nodes-idle",
+ "tutti-param",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-nodes-idle"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-nodes?rev=adbef293c3cd80530e85eb2ded531548380151b4#adbef293c3cd80530e85eb2ded531548380151b4"
+dependencies = [
+ "tutti-units",
+]
+
+[[package]]
 name = "tutti-nodes-inlet"
 version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-nodes?rev=adbef293c3cd80530e85eb2ded531548380151b4#adbef293c3cd80530e85eb2ded531548380151b4"
@@ -1825,6 +2046,36 @@ dependencies = [
  "tutti-rt-metrics",
  "tutti-ump",
  "tutti-units",
+]
+
+[[package]]
+name = "tutti-nodes-oscillator"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-nodes?rev=adbef293c3cd80530e85eb2ded531548380151b4#adbef293c3cd80530e85eb2ded531548380151b4"
+dependencies = [
+ "tutti-buffers",
+ "tutti-dsp-chaos",
+ "tutti-dsp-interpolation",
+ "tutti-dsp-noise",
+ "tutti-dsp-oscillator",
+ "tutti-dsp-synthesis",
+ "tutti-graph-node",
+ "tutti-nodes-control",
+ "tutti-param",
+ "tutti-rt-metrics",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-param"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-units?rev=a27ef17c6400418fc75780d3cdbb0e857833e7fe#a27ef17c6400418fc75780d3cdbb0e857833e7fe"
+dependencies = [
+ "atomic_float",
+ "libm",
+ "thiserror 2.0.24",
+ "tutti-units",
+ "tutti-units-derive",
 ]
 
 [[package]]

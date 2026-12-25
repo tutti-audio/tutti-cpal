@@ -9,7 +9,7 @@ through [cpal](https://github.com/RustAudio/cpal).
 
 The crate is under [`crates/`](crates), with its own README:
 
-- [`tutti-cpal`](crates/tutti-cpal): a graph on an output device.
+- [`tutti-cpal`](crates/tutti-cpal): a graph on an output device, and a device into the graph.
 
 [`testing/`](testing) is a fake device over cpal's `custom` host, for the tests. It is not
 published.
@@ -29,8 +29,8 @@ Rust 1.100, the toolchain `rust-toolchain.toml` pins. Raising it is a minor rele
 ## Releasing
 
 The sibling crates are git dependencies until they are published, and crates.io refuses a
-crate with a git dependency, so those of tutti-units, tutti-buffers, tutti-rt and tutti-graph
-are published first.
+crate with a git dependency, so those of tutti-units, tutti-buffers, tutti-rt, tutti-graph and
+tutti-nodes are published first.
 
 ## License
 
