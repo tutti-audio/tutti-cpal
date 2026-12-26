@@ -8,7 +8,7 @@ edition = "2024"
 # Equals the pinned development toolchain in `rust-toolchain.toml`.
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/tutti-audio/tutti-cpal"
+repository = "https://github.com/tutti-audio/tutti-audio-device"
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
