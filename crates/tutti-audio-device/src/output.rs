@@ -62,7 +62,7 @@ use web_time::Instant;
 ///
 /// For a device that takes integers, each value is scaled to the integer range, rounded half to
 /// even and clipped (limited to the largest or smallest value the format has), as
-/// [`Sample`](tutti_buffers::Sample) describes. No dither (noise added to mask rounding) is
+/// [`Sample`] describes. No dither (noise added to mask rounding) is
 /// applied.
 ///
 /// # Dropping it
@@ -393,6 +393,8 @@ impl<F: Float> Output<F> {
 
     /// Starts or resumes playing.
     ///
+    /// See [`pause`](Self::pause) for an example.
+    ///
     /// # Errors
     ///
     /// Returns the backend's error if it cannot start the stream.
@@ -405,6 +407,21 @@ impl<F: Float> Output<F> {
     /// # Errors
     ///
     /// Returns the backend's error if it cannot pause the stream; some backends cannot pause.
+    ///
+    /// # Examples
+    ///
+    /// Stopping for a moment and going on, with the same stream:
+    ///
+    /// ```no_run
+    /// use std::{thread, time::Duration};
+    /// use tutti_audio_device::{DeviceError, Output};
+    ///
+    /// fn take_a_break(output: &Output<f32>) -> Result<(), DeviceError> {
+    ///     output.pause()?;
+    ///     thread::sleep(Duration::from_secs(1));
+    ///     output.play()
+    /// }
+    /// ```
     pub fn pause(&self) -> Result<(), DeviceError> {
         self.stream.pause()
     }

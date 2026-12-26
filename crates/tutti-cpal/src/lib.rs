@@ -65,7 +65,7 @@
 //! * `transport`: a metronome that starts, loops, changes tempo and stops.
 //! * `unplug`: a tone that moves to the new default device when its device goes away.
 //!
-//! # Platforms
+//! # Platform support
 //!
 //! Linux, macOS, Windows and web browsers (`wasm32-unknown-unknown`, through WebAudio).
 //! Building on Linux needs the ALSA headers (`libasound2-dev` and `pkg-config` on Debian and

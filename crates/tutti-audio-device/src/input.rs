@@ -189,6 +189,8 @@ impl<F: Float> Input<F> {
 
     /// Starts or resumes recording.
     ///
+    /// See [`pause`](Self::pause) for an example.
+    ///
     /// # Errors
     ///
     /// Returns the backend's error if it cannot start the stream.
@@ -201,6 +203,21 @@ impl<F: Float> Input<F> {
     /// # Errors
     ///
     /// Returns the backend's error if it cannot pause the stream; some backends cannot pause.
+    ///
+    /// # Examples
+    ///
+    /// Stopping for a moment and going on, with the same stream:
+    ///
+    /// ```no_run
+    /// use std::{thread, time::Duration};
+    /// use tutti_audio_device::{DeviceError, Input};
+    ///
+    /// fn take_a_break(input: &Input<f32>) -> Result<(), DeviceError> {
+    ///     input.pause()?;
+    ///     thread::sleep(Duration::from_secs(1));
+    ///     input.play()
+    /// }
+    /// ```
     pub fn pause(&self) -> Result<(), DeviceError> {
         self.stream.pause()
     }
