@@ -8,6 +8,7 @@ mod microphone;
 mod open;
 mod realtime;
 mod record;
+mod resampled;
 mod rig;
 mod routing;
 mod sine;

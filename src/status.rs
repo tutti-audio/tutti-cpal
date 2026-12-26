@@ -39,6 +39,10 @@ use web_time::Instant;
 ///
 /// # Frame numbers
 ///
+/// Frames are the graph's. In a stream that [resamples](crate::Output::open_resampled), they are not
+/// as many as the device's, and two callbacks of one length can differ by one frame:
+/// [`max_callback`](Self::max_callback) is then the longer one.
+///
 /// [`Frame`] numbers count the frames the graph has rendered, from the start of its renderer, so
 /// they carry on across a [`stop`](crate::Output::stop) and a new stream. What a callback renders
 /// before the graph's first [`commit`](tutti_graph::Graph::commit) reaches it is not counted. Until that commit arrives,
@@ -87,7 +91,8 @@ pub struct Status {
     /// them as an [`Event`](crate::Event).
     pub events_lost: u64,
     /// How long after the newest callback its first frame reaches the speaker's converter (the
-    /// chip that turns numbers into a signal), as the backend reported it.
+    /// chip that turns numbers into a signal), as the backend reported it, with the delay of the
+    /// resampling added if there is one.
     ///
     /// `None` before the first callback, and when the backend gives a playback time earlier than the
     /// callback's.
@@ -136,7 +141,7 @@ impl Status {
 
     /// Returns when `frame` is heard at the speaker.
     ///
-    /// The time is worked out from the newest callback that came with a playback time, at the stream's
+    /// The time is worked out from the newest callback that came with a playback time, at the graph's
     /// sample rate. Returns `None` before there is such a callback, and for a time [`Instant`] cannot
     /// hold.
     ///
@@ -386,7 +391,6 @@ impl Counts {
 pub(crate) struct Tally {
     counts: Counts,
     cell: SeqLockWriter<Counts>,
-    rate: SampleRate,
 }
 
 /// The control side's end of a cell.
@@ -423,17 +427,19 @@ impl<C: Pod> Readings<C> {
 pub(crate) fn tally(rate: SampleRate, frame: u64, buffer: usize) -> (Tally, Readings) {
     let counts = Counts::before_first(frame, buffer);
     let (cell, readings) = Readings::of(counts, rate);
-    (Tally { counts, cell, rate }, readings)
+    (Tally { counts, cell }, readings)
 }
 
 impl Tally {
-    /// A callback for `frames` frames starts, the renderer being at `frame`, `latency` before
+    /// A callback for `frames` frames of the graph starts, of which one as long can have up to
+    /// `max_frames`, the renderer being at `frame`, `latency` before
     /// it is heard at `playback` on the stream's clock; `None` when the backend states a
     /// playback time before the callback's. Publishes before anything renders.
     pub(crate) fn start(
         &mut self,
         frame: u64,
         frames: usize,
+        max_frames: usize,
         timing: Option<(Duration, Duration)>,
     ) {
         let counts = &mut self.counts;
@@ -441,10 +447,10 @@ impl Tally {
         if size > 0 {
             if counts.frames == 0 {
                 counts.min_callback = size;
-                counts.max_callback = size;
+                counts.max_callback = max_frames as u64;
             } else {
                 counts.min_callback = counts.min_callback.min(size);
-                counts.max_callback = counts.max_callback.max(size);
+                counts.max_callback = counts.max_callback.max(max_frames as u64);
             }
         }
         counts.callbacks += 1;
@@ -459,15 +465,14 @@ impl Tally {
         self.cell.write(*counts);
     }
 
-    /// The callback ends, having taken `took` for its `frames` frames.
-    pub(crate) fn finish(&mut self, frames: usize, took: Duration, clipped: u64, unrouted: u64) {
+    /// The callback ends, having taken `took` for frames that play for `budget` seconds.
+    pub(crate) fn finish(&mut self, budget: f64, took: Duration, clipped: u64, unrouted: u64) {
         let counts = &mut self.counts;
         counts.busy_nanos = counts.busy_nanos.saturating_add(nanos(took));
         counts.clipped = counts.clipped.saturating_add(clipped);
         counts.unrouted = counts.unrouted.saturating_add(unrouted);
         counts.rendered = counts.next_frame;
-        if frames > 0 {
-            let budget = frames as f64 / self.rate.get();
+        if budget > 0.0 {
             let load = took.as_secs_f64() / budget;
             counts.peak_load = counts.peak_load.max(load);
             counts.over_budget += u64::from(load > 1.0);
@@ -626,7 +631,7 @@ mod tests {
 
         // Frame 1000 is heard at 530 ms on the stream's clock, 30 ms after the callback.
         let timing = (Duration::from_millis(30), Duration::from_millis(530));
-        tally.start(1000, 480, Some(timing));
+        tally.start(1000, 480, 480, Some(timing));
         // Read when the stream's clock is at 510 ms: 20 ms before the frame is heard.
         let status = read(&readings, 510, now);
         let ms = Duration::from_millis;
@@ -649,11 +654,11 @@ mod tests {
         let (mut tally, readings) = tally(RATE, 1000, 480);
         let now = Instant::now();
         assert_eq!(read(&readings, 0, now).rendered, Frame::new(1000));
-        tally.start(1000, 480, None);
+        tally.start(1000, 480, 480, None);
         let status = read(&readings, 0, now);
         assert_eq!(status.rendered, Frame::new(1000));
         assert_eq!(status.next_frame, Frame::new(1480));
-        tally.finish(480, Duration::ZERO, 0, 0);
+        tally.finish(0.01, Duration::ZERO, 0, 0);
         assert_eq!(read(&readings, 0, now).rendered, Frame::new(1480));
     }
 
@@ -662,8 +667,8 @@ mod tests {
         let (mut tally, readings) = tally(RATE, 0, 480);
         let now = Instant::now();
         let ms = Duration::from_millis;
-        tally.start(0, 480, Some((ms(10), ms(100))));
-        tally.start(480, 480, None);
+        tally.start(0, 480, 480, Some((ms(10), ms(100))));
+        tally.start(480, 480, 480, None);
         let status = read(&readings, 100, now);
         assert_eq!(status.latency, None);
         assert_eq!(status.instant_of(Frame::new(480)), Some(now + ms(10)));
@@ -675,9 +680,9 @@ mod tests {
         let now = Instant::now();
         let ms = Duration::from_millis;
         // 480 frames last 10 ms.
-        tally.finish(480, ms(4), 0, 0);
-        tally.finish(480, ms(15), 2, 1);
-        tally.finish(480, ms(10), 1, 0);
+        tally.finish(0.01, ms(4), 0, 0);
+        tally.finish(0.01, ms(15), 2, 1);
+        tally.finish(0.01, ms(10), 1, 0);
         let status = read(&readings, 0, now);
         assert_eq!(status.busy, ms(29));
         assert_eq!(status.peak_load, 1.5);

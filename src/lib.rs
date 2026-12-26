@@ -29,7 +29,7 @@
 //!     let supported = device.default_output_config()?;
 //!     let config = supported.config();
 //!
-//!     // The graph has to run at the device's sample rate: nothing resamples.
+//!     // The graph has to run at the device's sample rate: `open` does not resample.
 //!     let rate = SampleRate::new(f64::from(config.sample_rate)).ok_or("no sample rate")?;
 //!
 //!     // A graph with one node, a 440 Hz sine wave at a tenth of full volume.
@@ -90,9 +90,10 @@
 //!
 //! # Sample rates and channels
 //!
-//! A stream runs at the graph's sample rate (frames per second, where a *frame* is one value
-//! for every channel). The crate resamples nothing and mixes no channels: a different rate is
-//! an error at `open`, and mixing is done by nodes in the graph.
+//! A graph has one sample rate (frames per second, where a *frame* is one value
+//! for every channel). A device with another rate is an error at
+//! [`Output::open`], and [`Output::open_resampled`] converts for it. The crate mixes no channels:
+//! that is done by nodes in the graph.
 //!
 //! # Examples in the repository
 //!
@@ -139,12 +140,14 @@ mod guard;
 mod home;
 mod input;
 mod output;
+mod resampler;
 mod routing;
 mod stall;
 mod status;
 
 pub use error::{OpenError, OpenErrorKind, StopError};
 pub use events::Event;
+pub use format::is_supported;
 pub use input::Input;
 pub use output::Output;
 pub use routing::Routing;
@@ -158,6 +161,9 @@ struct ReadmeDoctests;
 
 /// cpal, re-exported for the devices, hosts and stream settings this crate takes.
 pub use cpal;
+/// [`Sample`](rubato::Sample), the second bound of the float of [`Output::open_resampled`],
+/// re-exported.
+pub use rubato;
 /// The channel counts and sample formats this crate builds on, re-exported.
 pub use tutti_buffers;
 /// The audio graph, re-exported for the `Renderer`, node keys and units this crate takes.

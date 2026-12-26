@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let supported = device.default_output_config()?;
     let config = supported.config();
 
-    // The graph has to run at the device's sample rate: nothing resamples.
+    // The graph has to run at the device's sample rate: `open` does not resample.
     let rate = SampleRate::new(f64::from(config.sample_rate)).ok_or("no sample rate")?;
 
     // A graph with one node, a 440 Hz sine wave at a tenth of full volume.

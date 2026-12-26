@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let supported = device.default_output_config()?;
     let config = supported.config();
 
-    // The graph runs at the device's rate: nothing resamples.
+    // The graph runs at the device's rate: `open` does not resample.
     let rate = SampleRate::new(f64::from(config.sample_rate)).ok_or("no sample rate")?;
     // `graph` is bound before the stream, so it goes after it: the stream holds its renderer.
     let Patch {

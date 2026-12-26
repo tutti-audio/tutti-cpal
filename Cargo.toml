@@ -55,6 +55,8 @@ tutti-graph = { git = "https://github.com/tutti-audio/tutti-graph", rev = "b5fee
 tutti-nodes-inlet = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "55d4a54fe232dd957f8c066c914187ef6888b04e", version = "0.1.0" }
 # The one conversion between sample formats.
 tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "c7a169b9d93cc75959d4bd389025eefb3ce7f18a", version = "0.1.0", default-features = false }
+# The conversion of the sample rate, the same as in tutti-nodes-inlet.
+rubato = { version = "5.1.1", default-features = false }
 # The `Error` derive.
 thiserror = "2"
 # The fuse that keeps a panicked callback from being entered again.

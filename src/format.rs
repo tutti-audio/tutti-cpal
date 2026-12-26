@@ -59,6 +59,41 @@ pub(crate) trait WithSample {
     fn with<D: DeviceSample>(self) -> Self::Output;
 }
 
+/// Returns whether this crate can read and write samples of `format`.
+///
+/// It cannot for 24-bit unsigned and 64-bit integers, and for DSD. A stream of such a format is
+/// refused with [`OpenErrorKind::Format`](crate::OpenErrorKind::Format).
+///
+/// # Examples
+///
+/// Choosing among what a device offers:
+///
+/// ```
+/// use tutti_cpal::cpal::{SampleFormat, SupportedStreamConfigRange};
+///
+/// fn best(configs: Vec<SupportedStreamConfigRange>) -> Option<SupportedStreamConfigRange> {
+///     let configs = configs.into_iter();
+///     configs
+///         .filter(|config| tutti_cpal::is_supported(config.sample_format()))
+///         .max_by(SupportedStreamConfigRange::cmp_default_heuristics)
+/// }
+///
+/// assert!(tutti_cpal::is_supported(SampleFormat::I16));
+/// assert!(!tutti_cpal::is_supported(SampleFormat::DsdU8));
+/// ```
+#[must_use]
+pub fn is_supported(format: SampleFormat) -> bool {
+    struct Any;
+
+    impl WithSample for Any {
+        type Output = ();
+
+        fn with<D: DeviceSample>(self) {}
+    }
+
+    with_format(format, Any).is_ok()
+}
+
 /// Calls `what` with the type of `format`, or returns it for a format with none here: the
 /// 24-bit unsigned, the 64-bit integers and DSD.
 pub(crate) fn with_format<W: WithSample>(format: SampleFormat, what: W) -> Result<W::Output, W> {
