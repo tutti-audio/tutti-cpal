@@ -1632,6 +1632,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "tutti-audio-device"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "rubato",
+ "thiserror 2.0.24",
+ "tutti-buffers",
+ "tutti-graph",
+ "tutti-nodes-inlet",
+ "tutti-rt-metrics",
+ "tutti-rt-notify",
+ "tutti-rt-panic",
+ "tutti-rt-scope",
+ "tutti-rt-seqlock",
+ "web-time",
+]
+
+[[package]]
 name = "tutti-audio-file"
 version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-audio-formats?rev=881a7f158582cafa9ef6c594981c6d7b7828fb47#881a7f158582cafa9ef6c594981c6d7b7828fb47"
@@ -1657,10 +1675,8 @@ name = "tutti-cpal"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
- "bytemuck",
  "cpal",
- "rubato",
- "thiserror 2.0.24",
+ "tutti-audio-device",
  "tutti-buffers",
  "tutti-graph",
  "tutti-nodes-gain",
@@ -1668,16 +1684,11 @@ dependencies = [
  "tutti-nodes-metronome",
  "tutti-nodes-oscillator",
  "tutti-nodes-tap",
- "tutti-rt-metrics",
  "tutti-rt-notify",
- "tutti-rt-panic",
- "tutti-rt-scope",
- "tutti-rt-seqlock",
  "tutti-tempo",
  "tutti-timeline",
  "tutti-units",
  "tutti-wav",
- "web-time",
 ]
 
 [[package]]

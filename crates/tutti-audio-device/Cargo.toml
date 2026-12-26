@@ -1,0 +1,44 @@
+[package]
+name = "tutti-audio-device"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Plays a tutti audio graph on a sound card and records into one, on any backend"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+include = ["/src/", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+keywords = ["audio", "sound-card", "daw", "realtime"]
+categories = ["multimedia::audio"]
+
+[lints]
+workspace = true
+
+[dependencies]
+# `Renderer`, `NodeKey` and the units in its signatures.
+tutti-graph = { workspace = true }
+# `InletWriter`, what an `Input` pushes into.
+tutti-nodes-inlet = { workspace = true }
+# The one conversion between sample formats.
+tutti-buffers = { workspace = true }
+# The conversion of the sample rate, the same as in tutti-nodes-inlet.
+rubato = { version = "5.1.1", default-features = false }
+# The `Error` derive.
+thiserror = { workspace = true }
+# The fuse that keeps a panicked callback from being entered again.
+tutti-rt-panic = { workspace = true }
+# The counts that a backend adds to from any thread.
+tutti-rt-metrics = { workspace = true }
+# `Notifier`, which wakes an app when a stream reports something.
+tutti-rt-notify = { workspace = true }
+# The callback runs inside a `RealtimeScope`.
+tutti-rt-scope = { workspace = true }
+# The one reading of the callback's counts.
+tutti-rt-seqlock = { workspace = true }
+# The words of a `Status`, which cross the seqlock as they are.
+bytemuck = { version = "1.16", features = ["derive"] }
+# The `Instant` of a `Status`, which works on the web too.
+web-time = { workspace = true }
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]
