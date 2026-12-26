@@ -63,7 +63,7 @@ use web_time::Instant;
 /// than the graph's largest.
 ///
 /// For a device that takes integers, each value is scaled to the integer range, rounded half to
-/// even and clipped (held to the largest or smallest value the format has), as
+/// even and clipped (limited to the largest or smallest value the format has), as
 /// [`Sample`](tutti_buffers::Sample) describes. No dither (noise added to mask rounding) is
 /// applied.
 ///
