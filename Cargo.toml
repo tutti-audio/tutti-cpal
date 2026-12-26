@@ -1,81 +1,44 @@
-[package]
-name = "tutti-cpal"
+[workspace]
+resolver = "3"
+members = ["crates/tutti-audio-device", "crates/tutti-cpal"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 # Equals the pinned development toolchain in `rust-toolchain.toml`.
 rust-version = "1.100"
-description = "Plays a tutti audio graph on a sound card and records into one, through cpal"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/tutti-audio/tutti-cpal"
-readme = "README.md"
-include = ["/src/", "/examples/", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
-keywords = ["audio", "cpal", "sound-card", "daw", "realtime"]
-categories = ["multimedia::audio"]
 
-[lints.rustdoc]
+[workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
 private_intra_doc_links = "deny"
 
 # `cfg(docsrs)` (docs.rs) is set from outside the build.
-[lints.rust]
+[workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
 missing_docs = "warn"
 missing_debug_implementations = "deny"
 unreachable_pub = "deny"
 
-[lints.clippy]
+[workspace.lints.clippy]
 missing_errors_doc = "warn"
 missing_panics_doc = "warn"
 debug_assert_with_mut_call = "warn"
 undocumented_unsafe_blocks = "warn"
 
-[features]
-default = ["realtime"]
-# Each forwards cpal's feature of the same name.
-asio = ["cpal/asio"]
-jack = ["cpal/jack"]
-pipewire = ["cpal/pipewire"]
-pulseaudio = ["cpal/pulseaudio"]
-# Asks for real-time priority on the callback's thread, where cpal starts it.
-realtime = ["cpal/realtime"]
-# On Linux `realtime` asks through D-Bus, which needs libdbus.
-realtime-dbus = ["cpal/realtime-dbus"]
-# The WebAudio host.
-wasm-bindgen = ["cpal/wasm-bindgen"]
-
-[dependencies]
+[workspace.dependencies]
+tutti-audio-device = { path = "crates/tutti-audio-device", version = "0.1.0" }
 # The sibling repositories are git dependencies, pinned by revision, until they are on
 # crates.io. The crates of one repository share one revision.
-
-# The sound card.
-cpal = { version = "0.18.2", default-features = false }
-# `Renderer`, `NodeKey` and the units in its signatures.
 tutti-graph = { git = "https://github.com/tutti-audio/tutti-graph", rev = "b5feee0967f840597a62ef34b561d3a23527499f", version = "0.1.0" }
-# `InletWriter`, what an `Input` pushes into.
 tutti-nodes-inlet = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "55d4a54fe232dd957f8c066c914187ef6888b04e", version = "0.1.0" }
-# The one conversion between sample formats.
 tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "c7a169b9d93cc75959d4bd389025eefb3ce7f18a", version = "0.1.0", default-features = false }
-# The conversion of the sample rate, the same as in tutti-nodes-inlet.
-rubato = { version = "5.1.1", default-features = false }
-# The `Error` derive.
-thiserror = "2"
-# The fuse that keeps a panicked callback from being entered again.
 tutti-rt-panic = { git = "https://github.com/tutti-audio/tutti-rt", rev = "ce1b7eaa24a8c130eb4c9379bbd4d802224ac524", version = "0.1.0" }
-# The counts the error callback adds to from any thread.
 tutti-rt-metrics = { git = "https://github.com/tutti-audio/tutti-rt", rev = "ce1b7eaa24a8c130eb4c9379bbd4d802224ac524", version = "0.1.0" }
-# `Notifier`, which wakes an app when a stream reports something.
 tutti-rt-notify = { git = "https://github.com/tutti-audio/tutti-rt", rev = "ce1b7eaa24a8c130eb4c9379bbd4d802224ac524", version = "0.1.0" }
-# The callback runs inside a `RealtimeScope`.
 tutti-rt-scope = { git = "https://github.com/tutti-audio/tutti-rt", rev = "ce1b7eaa24a8c130eb4c9379bbd4d802224ac524", version = "0.1.0" }
-# The one reading of the callback's counts.
 tutti-rt-seqlock = { git = "https://github.com/tutti-audio/tutti-rt", rev = "ce1b7eaa24a8c130eb4c9379bbd4d802224ac524", version = "0.1.0" }
-# The words of a `Status`, which cross the seqlock as they are.
-bytemuck = { version = "1.16", features = ["derive"] }
-# The `Instant` of a `Status`, which works on the web too.
-web-time = "1.1"
-
-[dev-dependencies]
-# The nodes and units of the examples.
 tutti-nodes-oscillator = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "55d4a54fe232dd957f8c066c914187ef6888b04e", version = "0.1.0" }
 tutti-nodes-gain = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "55d4a54fe232dd957f8c066c914187ef6888b04e", version = "0.1.0" }
 tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "3c1b1b05e59207b4966eac702d26c956ed9b8d39", version = "0.1.0" }
@@ -84,13 +47,6 @@ tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = 
 tutti-nodes-metronome = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "55d4a54fe232dd957f8c066c914187ef6888b04e", version = "0.1.0" }
 tutti-timeline = { git = "https://github.com/tutti-audio/tutti-timeline", rev = "9027dad5e31b24e0115b7cdd856f9aad2238b9a4", version = "0.1.0" }
 tutti-tempo = { git = "https://github.com/tutti-audio/tutti-units", rev = "3c1b1b05e59207b4966eac702d26c956ed9b8d39", version = "0.1.0" }
-# The tests' fake device is a `cpal::Device` over cpal's `custom` host.
-cpal = { version = "0.18.2", default-features = false, features = ["custom"] }
+thiserror = "2"
+web-time = "1.1"
 assert_no_alloc = { version = "1.1.2", default-features = false }
-
-[[test]]
-name = "cpal"
-path = "tests/cpal/main.rs"
-
-[package.metadata.docs.rs]
-rustdoc-args = ["--cfg", "docsrs"]

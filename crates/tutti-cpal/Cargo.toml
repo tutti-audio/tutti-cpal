@@ -1,0 +1,62 @@
+[package]
+name = "tutti-cpal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Sound cards for tutti through cpal: plays an audio graph and records into one"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+include = ["/src/", "/examples/", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+keywords = ["audio", "cpal", "sound-card", "daw", "realtime"]
+categories = ["multimedia::audio"]
+
+[lints]
+workspace = true
+
+[features]
+default = ["realtime"]
+# Each forwards cpal's feature of the same name.
+asio = ["cpal/asio"]
+jack = ["cpal/jack"]
+pipewire = ["cpal/pipewire"]
+pulseaudio = ["cpal/pulseaudio"]
+# Asks for real-time priority on the callback's thread, where cpal starts it.
+realtime = ["cpal/realtime"]
+# On Linux `realtime` asks through D-Bus, which needs libdbus.
+realtime-dbus = ["cpal/realtime-dbus"]
+# The WebAudio host.
+wasm-bindgen = ["cpal/wasm-bindgen"]
+
+[dependencies]
+# The sound card.
+cpal = { version = "0.18.2", default-features = false }
+# The traits this crate implements, and the streams that apps open.
+tutti-audio-device = { workspace = true }
+# The sample formats, and their 24-bit type.
+tutti-buffers = { workspace = true }
+# The sample rates of a device.
+tutti-graph = { workspace = true }
+
+[dev-dependencies]
+# The nodes and units of the examples.
+tutti-nodes-oscillator = { workspace = true }
+tutti-nodes-gain = { workspace = true }
+tutti-units = { workspace = true }
+tutti-nodes-tap = { workspace = true }
+tutti-wav = { workspace = true }
+tutti-nodes-metronome = { workspace = true }
+tutti-timeline = { workspace = true }
+tutti-tempo = { workspace = true }
+tutti-nodes-inlet = { workspace = true }
+tutti-rt-notify = { workspace = true }
+# The tests' fake device is a `cpal::Device` over cpal's `custom` host.
+cpal = { version = "0.18.2", default-features = false, features = ["custom"] }
+assert_no_alloc = { workspace = true }
+
+[[test]]
+name = "cpal"
+path = "tests/cpal/main.rs"
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]

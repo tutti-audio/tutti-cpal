@@ -1,9 +1,10 @@
-# release-plz opens a release PR that bumps the version and changelog of the crate,
+# release-plz opens a release PR that bumps the version and changelog of the crates,
 # checks the bump with cargo-semver-checks, and publishes it once that PR merges.
 #
-# Order: the crate depends on crates of the sibling repositories tutti-units,
-# tutti-buffers, tutti-rt and tutti-graph, which are git dependencies until they are published.
-# crates.io refuses a crate with a git dependency, so those must be published first.
+# Order: `tutti-cpal` depends on `tutti-audio-device`, and both depend on crates of the sibling
+# repositories tutti-units, tutti-buffers, tutti-rt, tutti-graph and tutti-nodes, which are git
+# dependencies until they are published. crates.io refuses a crate with a git dependency, so those
+# must be published first.
 [workspace]
 changelog_update = true
 semver_check = true
