@@ -70,7 +70,7 @@ impl Player {
         // snapshot is published, and past the graph's own latency.
         let latency = self.graph.output_latency().get();
         let from = self.output.status().earliest_frame(latency);
-        if let Some(transport) = self.machine.command(command, from)? {
+        if let Some(transport) = self.machine.command(command, from)?.transport {
             self.transport.publish(transport.clone());
         }
         Ok(())

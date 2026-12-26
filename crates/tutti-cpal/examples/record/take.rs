@@ -176,7 +176,7 @@ impl<W: Write + Seek> Recorder<W> {
             .earliest_frame(graph.output_latency().get());
         let mut machine = Machine::new(stopped);
         let play = Command::Play { at: At::NextBlock };
-        if let Some(snapshot) = machine.command(play, from)? {
+        if let Some(snapshot) = machine.command(play, from)?.transport {
             transport.publish(snapshot.clone());
         }
         let snapshot = machine.transport().at(from);
