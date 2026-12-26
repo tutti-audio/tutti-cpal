@@ -1,11 +1,11 @@
 //! A stream that does not open says why and gives the renderer back.
 
+use crate::fake::Fake;
 use crate::rig::{config, graph, ramp, speaker};
 use std::time::Duration;
 use tutti_cpal::cpal::{ErrorKind, SampleFormat, StreamConfig};
 use tutti_cpal::tutti_graph::{ChannelMap, RenderMode, Renderer};
 use tutti_cpal::{OpenError, OpenErrorKind, Output, Routing};
-use tutti_cpal_testing::Fake;
 
 fn open(
     fake: &Fake,

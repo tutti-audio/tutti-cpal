@@ -3,10 +3,10 @@
 #[path = "../../examples/transport/player.rs"]
 mod player;
 
+use crate::fake::Fake;
 use player::Player;
 use std::time::Duration;
 use tutti_cpal::cpal::{BufferSize, SampleFormat, StreamConfig};
-use tutti_cpal_testing::Fake;
 use tutti_timeline::{At, Command, LoopRegion, StopMode};
 use tutti_units::{Beat, Frame};
 

@@ -1,7 +1,7 @@
-# cargo-deny: what the crates' dependency tree may hold. CI runs `cargo deny check`.
+# cargo-deny: what the crate's dependency tree may hold. CI runs `cargo deny check`.
 
 [graph]
-# The crates' own features, and the dev-dependencies a build of their tests pulls in.
+# The crate's own features, and the dev-dependencies a build of their tests pulls in.
 all-features = true
 
 [advisories]
@@ -10,8 +10,8 @@ yanked = "deny"
 unmaintained = "workspace"
 
 [licenses]
-# The crates are MIT OR Apache-2.0; their dependencies' licences are permissive ones that
-# combine with them.
+# The crate is MIT OR Apache-2.0; its dependencies' licences are permissive ones that
+# combine with it.
 allow = [
     "MIT",
     "Apache-2.0",
@@ -23,15 +23,13 @@ allow = [
     "Zlib",
 ]
 # cpal's `realtime` feature asks for thread priority through this crate. MPL-2.0 covers its own
-# files and combines with the crates' licences.
+# files and combines with the crate's licences.
 exceptions = [{ allow = ["MPL-2.0"], crate = "audio_thread_priority" }]
 confidence-threshold = 0.9
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-# A path dependency of the same repository has no version to pin.
-allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

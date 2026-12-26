@@ -1,5 +1,6 @@
 //! A device feeding an inlet.
 
+use crate::fake::Fake;
 use crate::rig::{config, speaker};
 use std::future::Future;
 use std::pin::pin;
@@ -12,7 +13,6 @@ use tutti_cpal::tutti_graph::{
 use tutti_cpal::tutti_nodes_inlet::{Inlet, InletWriter};
 use tutti_cpal::web_time::Instant;
 use tutti_cpal::{Event, Input, OpenErrorKind};
-use tutti_cpal_testing::Fake;
 
 /// A graph that plays an inlet, and the inlet's writer.
 struct Mic {

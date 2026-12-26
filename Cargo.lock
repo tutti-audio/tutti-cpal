@@ -1661,7 +1661,6 @@ dependencies = [
  "cpal",
  "thiserror 2.0.24",
  "tutti-buffers",
- "tutti-cpal-testing",
  "tutti-graph",
  "tutti-nodes-gain",
  "tutti-nodes-inlet",
@@ -1678,13 +1677,6 @@ dependencies = [
  "tutti-units",
  "tutti-wav",
  "web-time",
-]
-
-[[package]]
-name = "tutti-cpal-testing"
-version = "0.0.0"
-dependencies = [
- "cpal",
 ]
 
 [[package]]

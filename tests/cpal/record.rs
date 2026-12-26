@@ -3,12 +3,12 @@
 #[path = "../../examples/record/take.rs"]
 mod take;
 
+use crate::fake::Fake;
 use std::io::Cursor;
 use std::time::Duration;
 use take::{Recorder, Side};
 use tutti_cpal::cpal::{BufferSize, Error, ErrorKind, SampleFormat, StreamConfig};
 use tutti_cpal::web_time::Instant;
-use tutti_cpal_testing::Fake;
 
 const RATE: usize = 48_000;
 /// The frames of a bar of four beats at 120 a minute.

@@ -1,5 +1,6 @@
 //! Graphs of one source node and a fake device to play them on.
 
+use crate::fake::Fake;
 use std::sync::Arc;
 use std::time::Duration;
 use tutti_cpal::cpal::{BufferSize, SampleFormat, SizedSample, StreamConfig};
@@ -8,7 +9,6 @@ use tutti_cpal::tutti_graph::{
     PrepareError, Processor, RenderMode, Renderer, SampleRate, Samples, Wire,
 };
 use tutti_cpal::{Output, Routing};
-use tutti_cpal_testing::Fake;
 
 /// The graph's largest block, in frames.
 pub(crate) const BLOCK: usize = 512;

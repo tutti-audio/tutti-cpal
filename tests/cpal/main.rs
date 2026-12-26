@@ -1,6 +1,7 @@
-//! `tutti-cpal` against the fake device of `tutti-cpal-testing`.
+//! `tutti-cpal` against the fake device of [`fake`].
 
 mod events;
+mod fake;
 mod formats;
 mod input;
 mod microphone;

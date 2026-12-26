@@ -1,5 +1,6 @@
 //! What a stream reports.
 
+use crate::fake::Fake;
 use crate::rig::{Rig, Signal, play, ramp, speaker};
 use std::future::Future;
 use std::pin::pin;
@@ -8,7 +9,6 @@ use std::task::{Context, Waker};
 use tutti_cpal::cpal::{Error, ErrorKind, SampleFormat};
 use tutti_cpal::tutti_graph::ChannelMap;
 use tutti_cpal::{Event, Routing};
-use tutti_cpal_testing::Fake;
 use tutti_rt_notify::{Listener, Notifiers};
 
 fn front() -> Routing {

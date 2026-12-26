@@ -1,11 +1,11 @@
 //! `stop` gives the renderer back, to open the next stream with.
 
+use crate::fake::Fake;
 use crate::rig::{config, play, ramp, speaker};
 use std::time::Duration;
 use tutti_cpal::cpal::SampleFormat;
 use tutti_cpal::tutti_graph::{ChannelMap, Frame};
 use tutti_cpal::{Output, Routing};
-use tutti_cpal_testing::Fake;
 
 fn front() -> Routing {
     Routing::new().connect(speaker(), 0, 0)

@@ -1,5 +1,6 @@
 //! What `Status` counts.
 
+use crate::fake::Fake;
 use crate::rig::{BLOCK, Rig, Signal, config, graph, play, ramp, speaker};
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,7 +8,6 @@ use tutti_cpal::cpal::{BufferSize, SampleFormat, StreamConfig};
 use tutti_cpal::tutti_graph::{ChannelMap, Frame, NodeKey, RenderMode, Samples};
 use tutti_cpal::web_time::Instant;
 use tutti_cpal::{Output, Routing};
-use tutti_cpal_testing::Fake;
 
 fn mono(signal: Signal, format: SampleFormat, routing: Routing) -> Rig {
     play(ChannelMap::MONO, signal, 1, format, routing)

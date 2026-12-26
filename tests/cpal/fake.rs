@@ -40,9 +40,9 @@ struct State {
     buffer_size: Option<u32>,
 }
 
-/// A sound card for tests. See the [crate docs](crate).
+/// A sound card for tests. See the [module docs](self).
 #[derive(Clone, Default)]
-pub struct Fake(Arc<Shared>);
+pub(crate) struct Fake(Arc<Shared>);
 
 impl core::fmt::Debug for Fake {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -61,7 +61,7 @@ fn instant(since_origin: Duration) -> StreamInstant {
 impl Fake {
     /// A device with no stream.
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
@@ -71,17 +71,17 @@ impl Fake {
 
     /// The device, as cpal hands one to an app.
     #[must_use]
-    pub fn device(&self) -> cpal::Device {
+    pub(crate) fn device(&self) -> cpal::Device {
         cpal::Device::from(cpal::platform::CustomDevice::from_device(self.clone()))
     }
 
     /// Makes every stream built from now on fail with `kind`.
-    pub fn refuse(&self, kind: ErrorKind) {
+    pub(crate) fn refuse(&self, kind: ErrorKind) {
         self.state().refuse = Some(kind);
     }
 
     /// Sets what the stream's clock reads, and leaves it there.
-    pub fn set_now(&self, since_origin: Duration) {
+    pub(crate) fn set_now(&self, since_origin: Duration) {
         let mut state = self.state();
         state.now = since_origin;
         state.since = None;
@@ -89,32 +89,37 @@ impl Fake {
 
     /// Makes the stream's clock go on from `since_origin` as time passes from `start`, as a
     /// device's does. Two fakes given one `start` keep one time between them.
-    pub fn run_clock(&self, start: Instant, since_origin: Duration) {
+    pub(crate) fn run_clock(&self, start: Instant, since_origin: Duration) {
         let mut state = self.state();
         state.now = since_origin;
         state.since = Some(start);
     }
 
     /// Sets the buffer size the stream states; it states none until then.
-    pub fn set_buffer_size(&self, frames: u32) {
+    pub(crate) fn set_buffer_size(&self, frames: u32) {
         self.state().buffer_size = Some(frames);
     }
 
     /// The configuration and format of the stream that is open.
     #[must_use]
-    pub fn opened(&self) -> Option<(StreamConfig, SampleFormat)> {
+    pub(crate) fn opened(&self) -> Option<(StreamConfig, SampleFormat)> {
         self.state().opened
     }
 
     /// Whether the stream is open and playing.
     #[must_use]
-    pub fn is_playing(&self) -> bool {
+    pub(crate) fn is_playing(&self) -> bool {
         self.state().playing
     }
 
     /// Calls the output callback with `buffer`, stamped as called at `callback` and played at
     /// `playback` on the stream's clock. Does nothing with no output stream open.
-    pub fn output<T: SizedSample>(&self, buffer: &mut [T], callback: Duration, playback: Duration) {
+    pub(crate) fn output<T: SizedSample>(
+        &self,
+        buffer: &mut [T],
+        callback: Duration,
+        playback: Duration,
+    ) {
         let info = OutputCallbackInfo::new(OutputStreamTimestamp {
             callback: instant(callback),
             playback: instant(playback),
@@ -131,7 +136,12 @@ impl Fake {
 
     /// Calls the input callback with `buffer`, stamped as called at `callback` and captured at
     /// `capture` on the stream's clock. Does nothing with no input stream open.
-    pub fn input<T: SizedSample>(&self, buffer: &[T], callback: Duration, capture: Duration) {
+    pub(crate) fn input<T: SizedSample>(
+        &self,
+        buffer: &[T],
+        callback: Duration,
+        capture: Duration,
+    ) {
         let info = InputCallbackInfo::new(InputStreamTimestamp {
             callback: instant(callback),
             capture: instant(capture),
@@ -152,7 +162,7 @@ impl Fake {
     }
 
     /// Calls the error callback with `error`. It may be called from inside a data callback.
-    pub fn error(&self, error: Error) {
+    pub(crate) fn error(&self, error: Error) {
         if let Some(call) = &mut *lock(&self.0.error) {
             call(error);
         }
@@ -161,12 +171,12 @@ impl Fake {
     /// Makes a drop of the stream leave its callbacks in place, for
     /// [`drop_callbacks`](Self::drop_callbacks), as a backend does that drops them on a thread
     /// of its own.
-    pub fn keep_callbacks(&self) {
+    pub(crate) fn keep_callbacks(&self) {
         self.state().keep_callbacks = true;
     }
 
     /// Drops the callbacks, on this thread.
-    pub fn drop_callbacks(&self) {
+    pub(crate) fn drop_callbacks(&self) {
         let output = lock(&self.0.output).take();
         let input = lock(&self.0.input).take();
         let error = lock(&self.0.error).take();
@@ -252,7 +262,7 @@ impl DeviceTrait for Fake {
 /// The stream of a [`Fake`]. Dropping it drops the callbacks, as a backend does, unless
 /// [`keep_callbacks`](Fake::keep_callbacks) was called.
 #[derive(Debug)]
-pub struct FakeStream(Fake);
+pub(crate) struct FakeStream(Fake);
 
 impl StreamTrait for FakeStream {
     fn play(&self) -> Result<(), Error> {
