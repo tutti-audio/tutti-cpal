@@ -3,7 +3,31 @@
 use cpal::SampleFormat;
 use tutti_graph::SampleRate;
 
-/// A stream that did not open, with the value that was passed in to run it.
+/// The error of a stream that did not open, carrying back the value you passed in.
+///
+/// [`Output::open`](crate::Output::open) takes a renderer and
+/// [`Input::open`](crate::Input::open) takes a writer. Neither can be made again from nothing, so
+/// a failed call returns it inside this error, where `T` is its type. It prints as its
+/// [`kind`](Self::kind).
+///
+/// # Examples
+///
+/// ```no_run
+/// use tutti_cpal::{Output, Routing, cpal};
+/// use tutti_cpal::tutti_graph::Renderer;
+///
+/// fn open(device: &cpal::Device, config: cpal::StreamConfig, renderer: Renderer<f32>) {
+///     let format = cpal::SampleFormat::F32;
+///     match Output::open(device, config, format, Routing::new(), renderer) {
+///         Ok(output) => println!("{output:?}"),
+///         Err(refused) => {
+///             println!("{}", refused.kind());
+///             // The renderer, ready for another try.
+///             let renderer = refused.into_inner();
+///         }
+///     }
+/// }
+/// ```
 pub struct OpenError<T> {
     kind: OpenErrorKind,
     /// Boxed, so that the error is small beside a `Result`'s success.
@@ -18,13 +42,15 @@ impl<T> OpenError<T> {
         }
     }
 
-    /// What was wrong.
+    /// Returns why the stream did not open.
     #[must_use]
     pub fn kind(&self) -> &OpenErrorKind {
         &self.kind
     }
 
-    /// The value that was passed in, to open another stream with.
+    /// Returns the value that was passed to `open`, to open another stream with.
+    ///
+    /// See the [type's example](Self#examples).
     #[must_use]
     pub fn into_inner(self) -> T {
         *self.value
@@ -51,57 +77,66 @@ impl<T> std::error::Error for OpenError<T> {
     }
 }
 
-/// Why [`stop`](crate::Output::stop) did not give back what was passed to `open`.
+/// Why `stop` could not return what was passed to `open`.
+///
+/// This is the error of [`Output::stop`](crate::Output::stop) and
+/// [`Input::stop`](crate::Input::stop). Either way the stream is stopped, and the renderer or
+/// writer is not coming back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum StopError {
-    /// The callback panicked. What it ran may be half changed, and is dropped by `stop`.
+    /// The callback panicked. The renderer or writer may be half changed, and `stop` drops it.
     #[error("the callback panicked")]
     Panicked,
-    /// The backend did not drop the callback in the time `stop` waits, so what it ran is still
-    /// with the backend.
+    /// The backend did not drop the stream's callback in the time `stop` waits, so the renderer or
+    /// writer is still with the backend.
     #[error("the backend did not drop the stream's callback")]
     NotReturned,
 }
 
-/// What was wrong with an open.
+/// The reason a stream did not open.
+///
+/// It comes from [`OpenError::kind`].
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum OpenErrorKind {
-    /// cpal refused the stream.
+    /// cpal could not build the stream. The [source](std::error::Error::source) is cpal's error.
     #[error("cpal could not build the stream")]
     Stream(#[source] cpal::Error),
-    /// The format has no conversion here: the 24-bit unsigned, the 64-bit integers and DSD.
+    /// The crate cannot read or write this sample format: 24-bit unsigned, 64-bit integers and DSD
+    /// are not supported.
     #[error("sample format {0} is not supported")]
     Format(SampleFormat),
-    /// The stream's rate is not the graph's, or the inlet's. Nothing resamples.
+    /// The stream's sample rate differs from the graph's or the inlet's. Nothing resamples.
     #[error("the device rate {device} differs from the graph or inlet rate {}", .graph.get())]
     Rate {
-        /// The rate of the stream's configuration, in hertz.
+        /// The rate in the stream's configuration, in hertz (frames per second).
         device: u32,
-        /// The rate the graph was prepared for, or the inlet states.
+        /// The rate the graph or the inlet was made for.
         graph: SampleRate,
     },
-    /// A device channel that the stream does not have was named.
+    /// A device channel was named that the stream does not have.
     #[error("device channel {channel} does not exist; the stream has {width}")]
     Channel {
-        /// The channel named, from 0.
+        /// The channel that was named, counted from 0.
         channel: u16,
-        /// The channels of the stream.
+        /// The number of channels the stream has.
         width: u16,
     },
-    /// Two connections play on one device channel.
+    /// The [`Routing`](crate::Routing) puts two things on this device channel. Add them together in
+    /// the graph instead.
     #[error("device channel {0} is routed twice; sum in the graph")]
     Twice(u16),
-    /// Not one device channel was chosen for each channel of the inlet.
+    /// The number of device channels chosen for an input differs from the inlet's channel count.
     #[error("{given} channels chosen for an inlet of {inlet}")]
     Width {
-        /// The device channels chosen.
+        /// The number of device channels chosen.
         given: usize,
-        /// The channels of the inlet.
+        /// The number of channels the inlet has.
         inlet: usize,
     },
-    /// The renderer was prepared for offline rendering, where a node may block and allocate.
+    /// The graph was built to render offline (not in step with a device), where its nodes may stop to
+    /// wait or to allocate memory, which a sound callback must not.
     #[error("the renderer was prepared for offline rendering")]
     Offline,
 }

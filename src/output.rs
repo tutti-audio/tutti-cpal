@@ -15,21 +15,71 @@ use tutti_rt_notify::Notifier;
 use tutti_rt_scope::RealtimeScope;
 use web_time::Instant;
 
-/// A graph playing on an output device. Dropping it stops the stream and frees the renderer on
-/// the dropping thread.
+/// An audio graph playing through an output device, such as speakers or headphones.
 ///
-/// The drop waits for the backend to end its thread and drop the stream's callback, which some
-/// devices take seconds over, for at most five seconds. Past that the renderer stays with the
-/// backend, which frees it on its own thread if it drops the callback later; until it does, a
-/// drop of the [`Graph`](tutti_graph::Graph) waits for its workers. On the web a drop does not
-/// wait, and cpal's WebAudio backend keeps the callback of a closed stream, and the renderer
-/// with it.
+/// An *audio graph* is a set of sound generators and effects wired together, built with
+/// [`tutti_graph`]. Its [`Renderer`] is the part that computes the sound. An `Output` takes the
+/// renderer and runs it in the device's *callback*, the function the sound driver calls each time
+/// it needs the next stretch of sound.
 ///
-/// The stream's callback renders the graph straight into the device's buffer, however long it
-/// is: the renderer cuts it into blocks of at most the graph's largest. Each callback first
-/// writes the format's silence over the whole buffer, then the connected channels. Integer
-/// formats are scaled, rounded half to even and clipped, as
-/// [`Sample`](tutti_buffers::Sample) states; no dither is added.
+/// Open one with [`open`](Self::open), then call [`play`](Self::play). Keep the
+/// [`Graph`](tutti_graph::Graph) to change what is playing, and declare it before the `Output` so
+/// that it is dropped after it. To record from a device, use [`Input`](crate::Input). To compute
+/// sound without a device, for example into a file, call [`Renderer::render`] yourself.
+///
+/// # Examples
+///
+/// Playing a renderer on the default device for five seconds, with the graph's one-channel output
+/// `speaker` in the left ear and the right:
+///
+/// ```no_run
+/// use std::{thread, time::Duration};
+/// use tutti_cpal::cpal::traits::{DeviceTrait, HostTrait};
+/// use tutti_cpal::tutti_graph::{NodeKey, Renderer};
+/// use tutti_cpal::{Output, Routing, cpal};
+///
+/// fn play(renderer: Renderer<f32>, speaker: NodeKey) -> Result<(), Box<dyn std::error::Error>> {
+///     let host = cpal::default_host();
+///     let device = host.default_output_device().ok_or("no output device")?;
+///     let supported = device.default_output_config()?;
+///     let routing = Routing::new().connect(speaker, 0, 0).connect(speaker, 0, 1);
+///     let output = Output::open(
+///         &device,
+///         supported.config(),
+///         supported.sample_format(),
+///         routing,
+///         renderer,
+///     )?;
+///     output.play()?;
+///     thread::sleep(Duration::from_secs(5));
+///     Ok(())
+/// }
+/// ```
+///
+/// # What reaches the device
+///
+/// Each callback first fills the whole buffer with silence, then writes the channels the
+/// [`Routing`] connects. The buffer can be any length: the renderer cuts it into blocks no longer
+/// than the graph's largest.
+///
+/// For a device that takes integers, each value is scaled to the integer range, rounded half to
+/// even and clipped (held to the largest or smallest value the format has), as
+/// [`Sample`](tutti_buffers::Sample) describes. No dither (noise added to mask rounding) is
+/// applied.
+///
+/// # Dropping it
+///
+/// Dropping an `Output` stops the stream and frees the renderer on the dropping thread. It first
+/// drops the cpal stream, which some devices take seconds over. If the *backend* (the system's
+/// audio library underneath cpal) still has the callback after that, the drop waits up to five
+/// more seconds for it.
+///
+/// Past that the renderer stays with the backend, which frees it on its own thread if it drops the
+/// callback later. Until then, dropping a [`Graph`](tutti_graph::Graph) that renders on several
+/// threads blocks. In a web page a drop does not wait, and cpal's WebAudio backend keeps the
+/// callback of a closed stream, and the renderer with it.
+///
+/// Use [`stop`](Self::stop) to get the renderer back instead.
 pub struct Output<F: Float> {
     // First: the stream's callback goes before the channels it sends through.
     stream: cpal::Stream,
@@ -46,17 +96,32 @@ impl<F: Float> core::fmt::Debug for Output<F> {
 }
 
 impl<F: Float> Output<F> {
-    /// Builds a stopped stream that renders `renderer` into `device`, with `config` and
-    /// `format` as given, playing the graph's outputs as `routing` says.
+    /// Creates a stream, not yet playing, that sends the graph's sound to `device`.
     ///
-    /// [`BufferSize::Fixed(512)`](cpal::BufferSize::Fixed) is a good `config.buffer_size` where
-    /// the device takes it: cpal's default can be very long.
+    /// `config` and `format` are used as given; `device.default_output_config()` gives a pair that
+    /// works. `routing` says which of the graph's outputs plays on which device channel, and
+    /// `renderer` computes the sound. Call [`play`](Self::play) to start.
+    ///
+    /// The stream's sample rate (frames per second, where a *frame* is one value for every channel)
+    /// must be the rate the graph was built for. Nothing resamples.
+    ///
+    /// A short buffer gives a short delay between a change and hearing it, and cpal's default buffer
+    /// can be very long. [`BufferSize::Fixed(512)`](cpal::BufferSize::Fixed) is a good
+    /// `config.buffer_size` where the device takes it.
+    ///
+    /// The [type's example](Self#examples) shows a call.
     ///
     /// # Errors
     ///
-    /// The renderer back, with the reason: it was prepared for offline rendering, the rate is
-    /// not the graph's, `routing` names a channel the stream does not have or one twice, the
-    /// format is not supported, or cpal refused the stream.
+    /// Every error gives the renderer back, through [`OpenError::into_inner`]. Its
+    /// [`kind`](OpenError::kind) is:
+    ///
+    /// * [`OpenErrorKind::Offline`] if the graph was built for offline rendering.
+    /// * [`OpenErrorKind::Rate`] if `config.sample_rate` is not the graph's rate.
+    /// * [`OpenErrorKind::Channel`] if `routing` names a device channel the stream does not have.
+    /// * [`OpenErrorKind::Twice`] if `routing` names one device channel twice.
+    /// * [`OpenErrorKind::Format`] if this crate cannot write `format`.
+    /// * [`OpenErrorKind::Stream`] if cpal could not build the stream.
     pub fn open(
         device: &cpal::Device,
         config: cpal::StreamConfig,
@@ -124,9 +189,21 @@ impl<F: Float> Output<F> {
         })
     }
 
-    /// What the callback has counted so far. Never waits: if the callback writes during every one
-    /// of its attempts to read, a call returns what the call before it read, so a reading is
-    /// never older than that.
+    /// Returns the counts and timings of the stream so far.
+    ///
+    /// It never waits for the callback. If the callback is writing during every attempt to read, the
+    /// call returns what the previous call read, so a reading is never older than that one.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use tutti_cpal::Output;
+    ///
+    /// fn report(output: &Output<f32>) {
+    ///     let status = output.status();
+    ///     println!("{} frames played, {} glitches", status.frames, status.xruns);
+    /// }
+    /// ```
     #[must_use]
     pub fn status(&self) -> Status {
         let stream_now =
@@ -137,47 +214,104 @@ impl<F: Float> Output<F> {
         status
     }
 
-    /// What the stream reported next: a panic of the callback, the loss of the stream, or the
-    /// oldest notice; `None` when there is nothing to read. Never waits.
+    /// Returns the next thing the stream reported, or `None` when there is nothing to read.
+    ///
+    /// A panic of the callback comes first, then the loss of the stream, then the oldest notice. The
+    /// call never waits. Call it regularly until it returns `None`, or use
+    /// [`with_notify`](Self::with_notify) to be woken. [`Event`] has an example.
     #[must_use]
     pub fn next_event(&self) -> Option<Event> {
         self.events.next_event()
     }
 
-    /// Whether the stream reports nothing more, because the backend has dropped its callbacks.
-    /// What it reported before is still there to read: ask this first, then read the events.
+    /// Returns `true` once the stream can report nothing more.
+    ///
+    /// That is when the backend has dropped the stream's callbacks. Events reported before are still
+    /// there to read, so call this first and then read the events.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use tutti_cpal::Output;
+    ///
+    /// /// Reads what is waiting, and returns `false` once there will be nothing more.
+    /// fn drain(output: &Output<f32>) -> bool {
+    ///     let closed = output.is_closed();
+    ///     while let Some(event) = output.next_event() {
+    ///         println!("{event:?}");
+    ///     }
+    ///     !closed
+    /// }
+    /// ```
     #[must_use]
     pub fn is_closed(&self) -> bool {
         self.events.is_closed()
     }
 
-    /// The stream, which from here on notifies `notifier` when it reports something and when it
-    /// [closes](Self::is_closed), for an app that would rather be woken than ask regularly. It is
-    /// notified once at the start too, for what was reported before.
+    /// Returns the stream set to notify `notifier` when there is something to read.
     ///
-    /// Several reports can be one wake-up, so call [`next_event`](Self::next_event) until it is
-    /// `None` each time. An [xrun](crate::Status::xruns) is counted and does not notify.
+    /// Use it in a program that would rather be woken than call [`next_event`](Self::next_event) on a
+    /// timer. The notifier is notified when the stream reports an event, when it
+    /// [closes](Self::is_closed), and once during this call, for anything reported earlier.
+    ///
+    /// Several reports can arrive as one wake-up, so read until `next_event` returns `None` each time.
+    /// An [xrun](crate::Status::xruns) is only counted and does not notify. See [`tutti_rt_notify`]
+    /// for how to wait on a notifier.
     ///
     /// # Panics
     ///
-    /// If the stream has a notifier already.
+    /// Panics if the stream already has a notifier.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use tutti_cpal::Output;
+    /// use tutti_cpal::tutti_rt_notify::Notifiers;
+    ///
+    /// async fn events(output: Output<f32>, notifiers: &Notifiers) {
+    ///     let (notifier, mut listener) = notifiers.notifier();
+    ///     let output = output.with_notify(notifier);
+    ///     loop {
+    ///         listener.notified().await;
+    ///         let closed = output.is_closed();
+    ///         while let Some(event) = output.next_event() {
+    ///             println!("{event:?}");
+    ///         }
+    ///         if closed {
+    ///             break;
+    ///         }
+    ///     }
+    /// }
+    /// ```
     #[must_use]
     pub fn with_notify(self, notifier: Notifier) -> Self {
         self.events.notify_with(notifier);
         self
     }
 
-    /// Stops the stream and returns the renderer, to open the next one with.
+    /// Stops the stream and returns the renderer, so that another stream can be opened with it.
     ///
-    /// It waits for the backend to end its thread and drop the stream's callback, which some
-    /// devices take seconds over, for at most five seconds. On the web it does not wait.
+    /// Use this to move to another device, or to start again after [`Event::Lost`]. It waits for the
+    /// backend as [dropping an `Output`](Self#dropping-it) does. The `unplug` example reopens a stream
+    /// this way.
     ///
     /// # Errors
     ///
-    /// [`StopError::Panicked`] if the callback panicked, and the renderer is dropped here.
-    /// [`StopError::NotReturned`] if the backend has not dropped the callback when the wait
-    /// ends: the renderer stays with the backend, as on a drop of `Output`. cpal's WebAudio
-    /// backend keeps the callback, so this is what `stop` returns on the web.
+    /// * [`StopError::Panicked`] if the callback panicked. The renderer is dropped here.
+    /// * [`StopError::NotReturned`] if the backend still has the callback when the wait ends. The
+    ///   renderer stays with the backend, as when an `Output` is dropped. cpal's WebAudio backend
+    ///   keeps the callback, so this is what `stop` returns in a web page.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use tutti_cpal::{Output, StopError};
+    /// use tutti_cpal::tutti_graph::Renderer;
+    ///
+    /// fn close(output: Output<f32>) -> Result<Renderer<f32>, StopError> {
+    ///     output.stop()
+    /// }
+    /// ```
     pub fn stop(self) -> Result<Renderer<F>, StopError> {
         let Self {
             stream, mut home, ..
@@ -190,20 +324,20 @@ impl<F: Float> Output<F> {
         Ok(render.renderer)
     }
 
-    /// Starts or resumes the callback.
+    /// Starts or resumes playing.
     ///
     /// # Errors
     ///
-    /// cpal's, when the backend cannot start the stream.
+    /// Returns cpal's error if the backend cannot start the stream.
     pub fn play(&self) -> Result<(), cpal::Error> {
         self.stream.play()
     }
 
-    /// Pauses the callback.
+    /// Pauses playing; [`play`](Self::play) resumes it.
     ///
     /// # Errors
     ///
-    /// cpal's; some backends cannot pause.
+    /// Returns cpal's error if the backend cannot pause the stream; some backends cannot pause.
     pub fn pause(&self) -> Result<(), cpal::Error> {
         self.stream.pause()
     }

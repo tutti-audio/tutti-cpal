@@ -3,14 +3,19 @@
 use std::time::Duration;
 use web_time::Instant;
 
-/// Says when a playing stream has stopped calling back. Some backends repeat errors without
-/// naming the loss of the device, or report nothing at all; an app that polls this beside
-/// [`next_event`](crate::Output::next_event) sees the loss either way.
+/// A check that a playing stream is still asking for sound.
 ///
-/// It reads no clock: each poll is given the time. A paused stream does not call back, so do not
-/// poll while paused, and start a new timer for a new stream.
+/// A device that is unplugged is usually reported as [`Event::Lost`](crate::Event::Lost). Some
+/// *backends* (the system audio libraries underneath cpal) instead repeat errors that do not say the device is gone, or report nothing and stop
+/// calling. To catch those, call [`poll`](Self::poll) on a timer beside
+/// [`next_event`](crate::Output::next_event).
+///
+/// A paused stream does not call back either, so do not poll while paused. Start a new timer for a
+/// new stream. The timer reads no clock of its own: each call is given the time.
 ///
 /// # Examples
+///
+/// A stream that has made 10 callbacks and then none for half a second:
 ///
 /// ```
 /// use std::time::Duration;
@@ -22,6 +27,21 @@ use web_time::Instant;
 /// assert!(!stall.poll(10, start));
 /// assert!(stall.poll(10, start + Duration::from_millis(500)));
 /// ```
+///
+/// In a program, pass [`Status::callbacks`](crate::Status::callbacks) and the current time:
+///
+/// ```no_run
+/// use std::{thread, time::Duration};
+/// use tutti_cpal::{Output, StallTimer};
+/// use tutti_cpal::web_time::Instant;
+///
+/// fn wait_for_stall(output: &Output<f32>) {
+///     let mut stall = StallTimer::new(Duration::from_secs(2));
+///     while !stall.poll(output.status().callbacks, Instant::now()) {
+///         thread::sleep(Duration::from_millis(100));
+///     }
+/// }
+/// ```
 #[derive(Clone, Debug)]
 pub struct StallTimer {
     bound: Duration,
@@ -30,15 +50,19 @@ pub struct StallTimer {
 }
 
 impl StallTimer {
-    /// A timer for a stream that stalls when it does not call back for `bound`. It has to be
-    /// longer than the longest buffer lasts.
+    /// Creates a timer that reports a stall after `bound` with no new callback.
+    ///
+    /// `bound` has to be longer than the longest buffer lasts, or a healthy stream counts as
+    /// stalled.
     #[must_use]
     pub fn new(bound: Duration) -> Self {
         Self { bound, moved: None }
     }
 
-    /// True once `callbacks` ([`Status::callbacks`](crate::Status::callbacks)) has not moved
-    /// for the bound, as of `now`. The first poll only takes note.
+    /// Returns `true` if `callbacks` has not changed for the timer's bound, as of `now`.
+    ///
+    /// `callbacks` is [`Status::callbacks`](crate::Status::callbacks). The first call only records the
+    /// count and the time. See the [type's example](Self#examples).
     pub fn poll(&mut self, callbacks: u64, now: Instant) -> bool {
         match self.moved {
             Some((seen, since)) if seen == callbacks => {

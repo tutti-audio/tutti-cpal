@@ -9,17 +9,51 @@ use tutti_rt_notify::Notifier;
 /// The notices kept until the app reads them.
 const NOTICES: usize = 16;
 
-/// Something a stream reported.
+/// Something a stream reported after it opened: a problem or a change.
+///
+/// Read events with [`Output::next_event`](crate::Output::next_event) or
+/// [`Input::next_event`](crate::Input::next_event). Short glitches are not events; they are
+/// counted in [`Status::xruns`](crate::Status::xruns).
+///
+/// Up to 16 notices and one loss wait to be read. What arrives while there is no room is
+/// dropped and counted in [`Status::events_lost`](crate::Status::events_lost). The loss has its
+/// own place, so a flood of notices cannot push it out.
+///
+/// # Examples
+///
+/// ```no_run
+/// use tutti_cpal::{Event, Output};
+///
+/// /// Returns `false` when the stream has to be replaced.
+/// fn check(output: &Output<f32>) -> bool {
+///     while let Some(event) = output.next_event() {
+///         match event {
+///             Event::Notice(error) => println!("{error}"),
+///             other => {
+///                 println!("{other:?}");
+///                 return false;
+///             }
+///         }
+///     }
+///     true
+/// }
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Event {
-    /// The stream is over and must be opened again: its device is gone, its configuration no
-    /// longer holds or its host is gone. Reported once.
+    /// The stream is over and a new one has to be opened.
+    ///
+    /// Its device is gone, its configuration no longer holds, or the audio system it belongs to is
+    /// gone. A backend that repeats the error can cause this to be read more than once.
     Lost(cpal::Error),
-    /// The stream goes on: it was rerouted, refused real-time priority, or the backend had an
-    /// error it does not class.
+    /// The stream goes on, but something changed or went wrong.
+    ///
+    /// For example it moved to another device, it was refused real-time priority (so glitches are
+    /// more likely under load), or cpal reported an error of some other kind.
     Notice(cpal::Error),
-    /// The callback panicked. It writes silence from here on.
+    /// The stream's callback panicked. Reported once.
+    ///
+    /// An output plays silence from here on, and an input records nothing more. Open a new stream.
     Panicked,
 }
 

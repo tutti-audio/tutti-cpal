@@ -1,8 +1,11 @@
-//! Records one bar from the default microphone into `take.wav`, after a bar of clicks at
-//! -20 dB. It does not overwrite a file.
+//! Records one bar (four beats, two seconds) from the default microphone into `take.wav` in
+//! the current directory, after one bar of clicks to count you in. It does not overwrite a
+//! file: move an earlier `take.wav` away first.
 //!
-//! `cargo run --example record`, or with `-- --monitor` to hear the input at -20 dB while it
-//! records. Wear headphones for that: from a speaker into the microphone it feeds back.
+//! `cargo run --example record`
+//!
+//! To also hear the input, turned down by 20 dB, while it records, add `-- --monitor`. Wear
+//! headphones for that: from a speaker into the microphone it feeds back.
 
 mod take;
 

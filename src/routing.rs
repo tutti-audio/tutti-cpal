@@ -4,19 +4,24 @@ use crate::OpenErrorKind;
 use tutti_buffers::ChannelCount;
 use tutti_graph::NodeKey;
 
-/// Which channel of which graph output plays on which device channel. Channels are counted
-/// from 0. A device channel no connection names is silent.
+/// A list of which graph outputs play on which channels of the device.
 ///
-/// Nothing is downmixed or summed: a fold-down, such as 5.1 to stereo, is a node of the graph,
-/// and two connections to one device channel are refused when the stream opens.
+/// A graph has named outputs, each found by its [`NodeKey`] and each with one or more channels. A
+/// device has numbered channels: on a stereo device, 0 is usually left and 1 right. All channels
+/// are counted from 0, and a device channel that nothing is connected to is silent.
+///
+/// Nothing is mixed here. To play two sounds on one channel, or to fold 5.1 down to stereo, add
+/// them together with nodes in the graph: a `Routing` that names one device channel twice is
+/// refused when the stream opens.
 ///
 /// # Examples
+///
+/// A one-channel output in both the left and the right channel:
 ///
 /// ```
 /// use tutti_cpal::Routing;
 /// use tutti_cpal::tutti_graph::NodeKey;
 ///
-/// // A mono output on both front channels.
 /// let speaker = NodeKey::new(1);
 /// let routing = Routing::new().connect(speaker, 0, 0).connect(speaker, 0, 1);
 /// ```
@@ -33,13 +38,26 @@ pub(crate) struct Connection {
 }
 
 impl Routing {
-    /// No connection: every device channel is silent.
+    /// Creates a routing with no connections, under which every device channel is silent.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Graph output `key`, channels `0..channels`, on device channels `0..channels`.
+    /// Creates a routing that plays graph output `key` channel for channel: its channel 0 on device
+    /// channel 0, its channel 1 on device channel 1, and so on for `channels` channels.
+    ///
+    /// # Examples
+    ///
+    /// A stereo output on a stereo device:
+    ///
+    /// ```
+    /// use tutti_cpal::Routing;
+    /// use tutti_cpal::tutti_buffers::ChannelCount;
+    /// use tutti_cpal::tutti_graph::NodeKey;
+    ///
+    /// let routing = Routing::straight(NodeKey::new(1), ChannelCount::STEREO);
+    /// ```
     #[must_use]
     pub fn straight(key: NodeKey, channels: ChannelCount) -> Self {
         // A `ChannelCount` is at most `u16::MAX`.
@@ -51,6 +69,22 @@ impl Routing {
     }
 
     /// Also plays channel `from` of graph output `key` on device channel `to`.
+    ///
+    /// The device channel is checked when the stream opens. The graph's side is not: while the graph
+    /// has no output `key`, or that output has no channel `from`, the device channel is silent and
+    /// [`Status::unrouted`](crate::Status::unrouted) counts it.
+    ///
+    /// # Examples
+    ///
+    /// A stereo output with left and right swapped:
+    ///
+    /// ```
+    /// use tutti_cpal::Routing;
+    /// use tutti_cpal::tutti_graph::NodeKey;
+    ///
+    /// let music = NodeKey::new(1);
+    /// let swapped = Routing::new().connect(music, 0, 1).connect(music, 1, 0);
+    /// ```
     #[must_use]
     pub fn connect(mut self, key: NodeKey, from: u16, to: u16) -> Self {
         self.connections.push(Connection {

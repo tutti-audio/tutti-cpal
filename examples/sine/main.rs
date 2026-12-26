@@ -1,4 +1,5 @@
-//! A sine at -40 dBFS on the default output, for five seconds.
+//! Plays a quiet 440 Hz tone (-40 dB below full volume) on the default output for five
+//! seconds, then prints what the stream counted.
 //!
 //! `cargo run --example sine`
 

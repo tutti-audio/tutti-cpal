@@ -1,5 +1,5 @@
-//! A sine at -40 dBFS that carries on when its device goes away, on whichever device is the
-//! default then. Unplug headphones to see it. Ctrl-C ends it.
+//! Plays a quiet 440 Hz tone on the default output, and when that device goes away, carries
+//! on with whichever device is the default then. Unplug headphones to see it. Ctrl-C ends it.
 //!
 //! `cargo run --example unplug`
 

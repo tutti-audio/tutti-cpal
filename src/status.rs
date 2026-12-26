@@ -7,65 +7,123 @@ use tutti_graph::{Frame, SampleRate, Samples};
 use tutti_rt_seqlock::{SeqLockReader, SeqLockWriter};
 use web_time::Instant;
 
-/// One reading of an output's callback. Counts run since [`open`](crate::Output::open) and
-/// nothing is ever reset, so an app takes the difference of two readings for any stretch.
+/// Counts and timings of an output stream, from [`Output::status`](crate::Output::status).
 ///
-/// `callbacks`, `frames`, `next_frame`, the callback sizes and the times are those of the newest
-/// callback as it starts; `busy`, `peak_load`, `over_budget`, `clipped` and `unrouted` are
-/// added to as a callback ends. `xruns` and `events_lost` are counted as the backend reports
-/// them, and are read beside the rest.
+/// Use it to show how hard the computer is working, to see whether sound is being lost, and to
+/// line other things up with what is heard. A *frame* is one value for every channel at one
+/// instant. A callback is one request from the device for a stretch of sound.
 ///
-/// The frames named here are frames of the graph's outputs, counted by the renderer: a frame
-/// rendered before the graph's first commit arrives is not counted.
+/// Counts run since [`open`](crate::Output::open) and are never reset, so subtract two readings
+/// to get the figure for the time between them.
+///
+/// # Examples
+///
+/// ```no_run
+/// use tutti_cpal::Output;
+///
+/// fn report(output: &Output<f32>) {
+///     let status = output.status();
+///     println!(
+///         "busiest callback used {:.0}% of its time, {} were too slow",
+///         status.peak_load * 100.0,
+///         status.over_budget,
+///     );
+/// }
+/// ```
+///
+/// # When each figure is updated
+///
+/// `callbacks`, `frames`, `next_frame`, the callback sizes and the times come from the newest
+/// callback as it starts. `busy`, `peak_load`, `over_budget`, `clipped` and `unrouted` are added
+/// to as a callback ends. `xruns` and `events_lost` are counted when the backend reports them.
+///
+/// # Frame numbers
+///
+/// [`Frame`] numbers count the frames the graph has rendered, from the start of its renderer, so
+/// they carry on across a [`stop`](crate::Output::stop) and a new stream. What a callback renders
+/// before the graph's first [`commit`](tutti_graph::Graph::commit) reaches it is not counted. Until that commit arrives,
+/// [`next_frame`](Self::next_frame) and [`rendered`](Self::rendered) still read the newest
+/// callback's length past the count.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct Status {
-    /// Callbacks started.
+    /// The number of callbacks started.
     pub callbacks: u64,
-    /// Device frames those callbacks were asked for.
+    /// The number of frames those callbacks asked for.
     pub frames: u64,
-    /// The renderer's frame after the newest callback: nothing from it on is rendered.
+    /// The number of the first frame after the newest callback's. Nothing from it on is rendered.
     pub next_frame: Frame,
-    /// The frame after the newest one of the last callback to end: every reader of the graph has
-    /// rendered all frames before it, which is what a transport's `advance` takes.
+    /// The number of the first frame after the last callback that has ended.
+    ///
+    /// The whole graph has rendered every frame before it. If you drive a transport (the graph's
+    /// play position and tempo), this is the value to give its `advance` method.
     pub rendered: Frame,
-    /// The fewest frames one callback asked for. Before the first callback, the stream's
-    /// buffer size. Empty callbacks do not count.
+    /// The fewest frames one callback has asked for. Empty callbacks do not count.
+    ///
+    /// Before the first callback this is the expected size: the stream's buffer size, or, where the
+    /// backend cannot say and none was asked for, the graph's largest block.
     pub min_callback: Samples,
-    /// The most frames one callback asked for. Before the first callback, the stream's buffer
-    /// size.
+    /// The most frames one callback has asked for. Before the first callback it is the expected size,
+    /// as for [`min_callback`](Self::min_callback).
     pub max_callback: Samples,
-    /// Time spent inside the callback.
+    /// The total time spent inside the callback.
     pub busy: Duration,
-    /// The largest of one callback's time divided by the time its frames last.
+    /// The highest share of its time budget that a callback has used.
+    ///
+    /// The budget is how long the callback's frames take to play: 1.0 is all of it, and above 1.0 the
+    /// sound arrives late.
     pub peak_load: f32,
-    /// Callbacks that took longer than their frames last.
+    /// The number of callbacks that took longer than their frames take to play.
     pub over_budget: u64,
-    /// Samples clipped on the way to an integer device format.
+    /// The number of values that were too large for the device's integer format and were clipped.
     pub clipped: u64,
-    /// Blocks in which a routed graph output or channel did not exist, and so played silence.
+    /// The number of blocks in which a connected graph output or channel did not exist, and so played
+    /// silence.
     pub unrouted: u64,
-    /// Underruns and overruns the backend reported.
+    /// The number of underruns and overruns the backend has reported: glitches where sound was not
+    /// delivered in time.
     pub xruns: u64,
-    /// Errors of the backend that found the queue of [`Event`](crate::Event)s full.
+    /// The number of errors from the backend that were dropped because there was no room to queue
+    /// them as an [`Event`](crate::Event).
     pub events_lost: u64,
-    /// From the callback to the converter, as the backend reported it for the newest callback;
-    /// `None` when it states a playback time before the callback's.
+    /// How long after the newest callback its first frame reaches the speaker's converter (the
+    /// chip that turns numbers into a signal), as the backend reported it.
+    ///
+    /// `None` before the first callback, and when the backend gives a playback time earlier than the
+    /// callback's.
     pub latency: Option<Duration>,
     /// From the newest callback with a playback time.
     heard: Option<Anchor>,
 }
 
 impl Status {
-    /// The first frame a transport change can still land on: [`next_frame`](Self::next_frame),
-    /// plus the graph's output latency, plus one largest callback as lead.
+    /// Returns the first frame at which a change sent now can still take effect.
     ///
-    /// The lead covers one more callback starting between this reading and the change reaching
-    /// the graph. It does not cover a control thread that is kept from publishing for longer
-    /// than one callback lasts (1.3 ms at 64 frames), nor a backend that asks for several
-    /// buffers at once, as some do when they start: an app adds frames of its own where it
-    /// needs more, and a node counts a change that arrives late. The device's latency is not
-    /// part of it: it delays when a frame is heard, not when it is rendered.
+    /// Use it to schedule a change to a transport (the graph's play position and tempo).
+    /// `graph_latency` is the delay of the graph's own nodes, from
+    /// [`Graph::output_latency`](tutti_graph::Graph::output_latency). The result is
+    /// [`next_frame`](Self::next_frame) plus `graph_latency` plus one largest callback.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use tutti_cpal::Output;
+    /// use tutti_cpal::tutti_graph::{Frame, Graph};
+    ///
+    /// fn first_free_frame(output: &Output<f32>, graph: &Graph<f32>) -> Frame {
+    ///     output.status().earliest_frame(graph.output_latency().get())
+    /// }
+    /// ```
+    ///
+    /// # How much margin it leaves
+    ///
+    /// The extra callback covers one more callback starting between this reading and the change
+    /// reaching the graph. It does not cover your thread being stopped for longer than one callback
+    /// lasts (1.3 ms for 64 frames at 48 kHz), or a backend that asks for several buffers at once, as
+    /// some do when they start. Add frames of your own where you need more; a node counts a change
+    /// that arrives late.
+    ///
+    /// The device's latency is not included: it delays when a frame is heard, not when it is rendered.
     #[must_use]
     pub fn earliest_frame(&self, graph_latency: Samples) -> Frame {
         Frame::new(
@@ -76,45 +134,92 @@ impl Status {
         )
     }
 
-    /// When `frame` is heard, taken on from the newest timed callback at the stream's rate, or
-    /// `None` before the first one and for a time `Instant` cannot hold.
+    /// Returns when `frame` is heard at the speaker.
     ///
-    /// A stalled stream does not move this on: a frame far past `next_frame` is a guess.
+    /// The time is worked out from the newest callback that came with a playback time, at the stream's
+    /// sample rate. Returns `None` before there is such a callback, and for a time [`Instant`] cannot
+    /// hold.
+    ///
+    /// A stream that has stalled does not move this on, so for a frame far past
+    /// [`next_frame`](Self::next_frame) the answer is a guess.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use tutti_cpal::Output;
+    /// use tutti_cpal::web_time::Instant;
+    ///
+    /// /// When the next frame to be rendered will be heard.
+    /// fn next_heard(output: &Output<f32>) -> Option<Instant> {
+    ///     let status = output.status();
+    ///     status.instant_of(status.next_frame)
+    /// }
+    /// ```
     #[must_use]
     pub fn instant_of(&self, frame: Frame) -> Option<Instant> {
         self.heard?.instant_of(frame)
     }
 
-    /// The frame heard at `at`, to the nearest frame, by the same rule as
-    /// [`instant_of`](Self::instant_of); `None` also for a time before frame 0 is heard.
+    /// Returns the frame heard at time `at`, to the nearest frame.
+    ///
+    /// It is the reverse of [`instant_of`](Self::instant_of), and also returns `None` for a time
+    /// before frame 0 is heard.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use tutti_cpal::Output;
+    /// use tutti_cpal::tutti_graph::Frame;
+    /// use tutti_cpal::web_time::Instant;
+    ///
+    /// fn heard_now(output: &Output<f32>) -> Option<Frame> {
+    ///     output.status().frame_at(Instant::now())
+    /// }
+    /// ```
     #[must_use]
     pub fn frame_at(&self, at: Instant) -> Option<Frame> {
         self.heard?.frame_at(at)
     }
 }
 
-/// One reading of an input's callback. Counts run since [`open`](crate::Input::open) and nothing
-/// is ever reset.
+/// Counts and timings of an input stream, from [`Input::status`](crate::Input::status).
 ///
-/// Its frames are the device's, counted from 0 at the first callback, the dropped ones with
-/// the rest.
+/// Counts run since [`open`](crate::Input::open) and are never reset. Frames here are the
+/// device's, numbered from 0 at the first callback, and dropped frames are numbered with the rest.
+///
+/// # Examples
+///
+/// ```no_run
+/// use tutti_cpal::Input;
+///
+/// fn report(input: &Input<f32>) {
+///     let status = input.status();
+///     println!("{} frames recorded, {} dropped", status.frames, status.dropped);
+/// }
+/// ```
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct InputStatus {
-    /// Callbacks started.
+    /// The number of callbacks started.
     pub callbacks: u64,
-    /// Device frames those callbacks brought.
+    /// The number of frames those callbacks brought.
     pub frames: u64,
-    /// Frames the inlet's ring had no room for. The newest are the ones dropped.
+    /// The number of frames dropped because the inlet's buffer had no room. The newest are the ones
+    /// dropped.
     pub dropped: u64,
-    /// Time spent inside the callback.
+    /// The total time spent inside the callback.
     pub busy: Duration,
-    /// Underruns and overruns the backend reported.
+    /// The number of underruns and overruns the backend has reported: glitches where sound was not
+    /// taken in time.
     pub xruns: u64,
-    /// Errors of the backend that found the queue of [`Event`](crate::Event)s full.
+    /// The number of errors from the backend that were dropped because there was no room to queue
+    /// them as an [`Event`](crate::Event).
     pub events_lost: u64,
-    /// From the converter to the callback, as the backend reported it for the newest
-    /// callback; `None` when it states a capture time after the callback's.
+    /// How long before the newest callback its first frame was at the microphone's converter, as the
+    /// backend reported it.
+    ///
+    /// `None` before the first callback, and when the backend gives a capture time later than the
+    /// callback's.
     pub latency: Option<Duration>,
     /// From the newest callback with a capture time.
     captured: Option<Anchor>,
@@ -127,26 +232,59 @@ pub struct InputStatus {
 }
 
 impl InputStatus {
-    /// When `frame` was captured, taken on from the newest timed callback at the stream's
-    /// rate, or `None` before the first one and for a time `Instant` cannot hold.
+    /// Returns when `frame` was recorded.
+    ///
+    /// The time is worked out from the newest callback that came with a capture time, at the stream's
+    /// sample rate. Returns `None` before there is such a callback, and for a time [`Instant`] cannot
+    /// hold.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use tutti_cpal::Input;
+    /// use tutti_cpal::tutti_graph::Frame;
+    /// use tutti_cpal::web_time::Instant;
+    ///
+    /// fn first_recorded(input: &Input<f32>) -> Option<Instant> {
+    ///     input.status().captured_at(Frame::new(0))
+    /// }
+    /// ```
     #[must_use]
     pub fn captured_at(&self, frame: Frame) -> Option<Instant> {
         self.captured?.instant_of(frame)
     }
 
-    /// The frame captured at `at`, to the nearest frame, by the same rule as
-    /// [`captured_at`](Self::captured_at); `None` also for a time before frame 0.
+    /// Returns the frame recorded at time `at`, to the nearest frame.
+    ///
+    /// It is the reverse of [`captured_at`](Self::captured_at), and also returns `None` for a time
+    /// before frame 0 was recorded. [`accepted_frame`](Self::accepted_frame) has an example.
     #[must_use]
     pub fn frame_at(&self, at: Instant) -> Option<Frame> {
         self.captured?.frame_at(at)
     }
 
-    /// The number the inlet knows device frame `frame` by, which is what an
-    /// [`InletPosition`](tutti_nodes_inlet::InletPosition)'s `input` counts: the frames its
-    /// writer accepted before it, those from before this stream opened included.
+    /// Returns the number the inlet uses for device frame `frame`.
     ///
-    /// `None` for a frame whose callback has not ended, and for one in or before the newest
-    /// callback that dropped frames, whose number this reading cannot tell.
+    /// An inlet counts the frames it has accepted, which is what the `input` field of an
+    /// [`InletPosition`](tutti_nodes_inlet::InletPosition) means. That count includes frames its
+    /// writer accepted before this stream opened and leaves out dropped ones, so it differs from the
+    /// device's numbering. Use this to find where in the graph's output a recorded moment ended up.
+    ///
+    /// Returns `None` for a frame whose callback has not ended. It also returns `None` for a frame in
+    /// or before the newest callback that dropped frames, because this reading cannot tell its number.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use tutti_cpal::Input;
+    /// use tutti_cpal::web_time::Instant;
+    ///
+    /// /// The inlet's number for what was recorded at `at`.
+    /// fn inlet_frame(input: &Input<f32>, at: Instant) -> Option<u64> {
+    ///     let status = input.status();
+    ///     status.accepted_frame(status.frame_at(at)?)
+    /// }
+    /// ```
     #[must_use]
     pub fn accepted_frame(&self, frame: Frame) -> Option<u64> {
         let frame = frame.get();

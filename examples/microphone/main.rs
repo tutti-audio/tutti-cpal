@@ -1,4 +1,6 @@
-//! The default microphone through the graph to the default output at -20 dB, for ten seconds.
+//! Plays the default microphone on the default output for ten seconds, turned down by 20 dB
+//! (a tenth of the level), then prints how much sound was lost on the way.
+//!
 //! Wear headphones: from a speaker into the microphone it feeds back.
 //!
 //! `cargo run --example microphone`

@@ -1,5 +1,6 @@
-//! A click at -20 dB that plays, loops, seeks, changes tempo and stops by a script of typed
-//! commands, for about twenty seconds.
+//! Plays a metronome on the default output for about twenty seconds, while a script starts
+//! it, loops two bars, jumps back to the start, speeds it up and stops it. Each command is
+//! printed as it is sent.
 //!
 //! `cargo run --example transport`
 

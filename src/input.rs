@@ -18,22 +18,79 @@ use web_time::Instant;
 /// The frames converted and pushed at once.
 const CHUNK: usize = 256;
 
-/// A device feeding an inlet of the graph. Dropping it stops the stream and drops the writer on
-/// the dropping thread.
+/// A device, such as a microphone or a line input, feeding sound into an audio graph.
 ///
-/// The stream's callback converts the chosen device channels to the graph's float and pushes
-/// them into the inlet's ring. Frames the ring has no room for are dropped and counted; once
-/// the inlet's node is gone the writer refuses every frame. A microphone has a clock of its own, so it goes
-/// into a [`FollowingInlet`](tutti_nodes_inlet::FollowingInlet), which follows it; a
-/// [`Inlet`](tutti_nodes_inlet::Inlet) suits a device that shares the output's clock.
+/// Sound enters a graph through an *inlet*, a node from [`tutti_nodes_inlet`]. Creating an inlet
+/// also gives an [`InletWriter`], and an `Input` takes that writer and pushes what the device
+/// records into it, converted to the graph's number type. To play a graph, use
+/// [`Output`](crate::Output).
 ///
-/// The delay from a microphone to the graph's output is three readings: this input's
-/// [`InputStatus::latency`], the inlet's (a following inlet's
-/// [`lead`](tutti_nodes_inlet::FollowReadings::lead)) and the output's
-/// [`Status::latency`](crate::Status::latency), with the graph's own latency between.
+/// Two kinds of inlet suit two cases:
 ///
-/// The drop waits for the backend as [`Output`](crate::Output)'s does, for at most five
-/// seconds, and past that the writer stays with the backend. On the web it does not wait.
+/// * A [`FollowingInlet`](tutti_nodes_inlet::FollowingInlet) for a device with a clock of its
+///   own, such as a USB microphone next to the built-in speakers. Two devices set to one rate
+///   still run at slightly different speeds, and this inlet adjusts to the difference.
+/// * An [`Inlet`](tutti_nodes_inlet::Inlet) for a device that shares the output's clock.
+///
+/// # Examples
+///
+/// Recording the first channel of the default microphone:
+///
+/// ```no_run
+/// use tutti_cpal::cpal::traits::{DeviceTrait, HostTrait};
+/// use tutti_cpal::tutti_graph::{ChannelMap, SampleRate, Samples};
+/// use tutti_cpal::tutti_nodes_inlet::FollowingInlet;
+/// use tutti_cpal::{Input, cpal};
+///
+/// fn main() -> Result<(), Box<dyn std::error::Error>> {
+///     let host = cpal::default_host();
+///     let microphone = host.default_input_device().ok_or("no input device")?;
+///     let supported = microphone.default_input_config()?;
+///     let rate = SampleRate::new(f64::from(supported.sample_rate())).ok_or("no sample rate")?;
+///
+///     // `inlet` is the node to add to a graph built for this rate. It takes one channel,
+///     // buffers up to 8192 frames and aims to keep 2048 waiting.
+///     let (inlet, writer, _readings) = FollowingInlet::<f32>::new(
+///         ChannelMap::MONO,
+///         Samples::new(8192),
+///         rate,
+///         Samples::new(2048),
+///     );
+///     let input = Input::open(
+///         &microphone,
+///         supported.config(),
+///         supported.sample_format(),
+///         &[0],
+///         writer,
+///     )?;
+///     input.play()?;
+///     Ok(())
+/// }
+/// ```
+///
+/// The `microphone` example goes on to play what it records.
+///
+/// # Frames that do not fit
+///
+/// The inlet buffers what has arrived and the graph has not yet read. A *frame* is one value for
+/// every channel at one instant. Frames with no room in that buffer are dropped and counted in
+/// [`InputStatus::dropped`]. Once the inlet's node is gone the writer refuses every frame, and
+/// `dropped` does not count the frames that would have fitted in the buffer.
+///
+/// # Delay from microphone to speaker
+///
+/// Add up three readings and the graph's own latency (the delay its nodes add):
+///
+/// * [`InputStatus::latency`], from the device to this crate;
+/// * the inlet's delay, which a following inlet reports as
+///   [`lead`](tutti_nodes_inlet::FollowReadings::lead);
+/// * [`Status::latency`](crate::Status::latency), from the graph to the speaker.
+///
+/// # Dropping it
+///
+/// Dropping an `Input` stops the stream and drops the writer on the dropping thread. It waits for
+/// the backend as [dropping an `Output`](crate::Output#dropping-it) does, and past that the writer
+/// stays with the backend. In a web page it does not wait.
 pub struct Input<F: Float> {
     // First: the stream's callback goes before the channels it sends through.
     stream: cpal::Stream,
@@ -51,18 +108,30 @@ impl<F: Float> core::fmt::Debug for Input<F> {
 }
 
 impl<F: Float> Input<F> {
-    /// Builds a stopped capture stream on `device`, with `config` and `format` as given, that
-    /// pushes the device channels `channels`, counted from 0, into `writer`: `channels[0]` is
-    /// the inlet's channel 0. A device channel may be taken more than once.
+    /// Creates a stream, not yet recording, that pushes what `device` records into `writer`.
     ///
-    /// Some backends resample inside, such as ALSA's `plug` devices, so a rate a device lists
-    /// does not show that its converter runs at it.
+    /// `config` and `format` are used as given; `device.default_input_config()` gives a pair that
+    /// works. `channels` picks the device channels to record, counted from 0: `channels[0]` feeds the
+    /// inlet's channel 0, and so on. One device channel may be picked more than once, so `&[0, 0]`
+    /// feeds a mono microphone into both channels of a stereo inlet. Call [`play`](Self::play) to
+    /// start.
+    ///
+    /// The stream's sample rate (frames per second) must be the rate the inlet was made for. Some
+    /// backends resample internally, such as ALSA's `plug` devices, so a rate that a device lists does
+    /// not show that its converter runs at that rate.
+    ///
+    /// The [type's example](Self#examples) shows a call.
     ///
     /// # Errors
     ///
-    /// The writer back, with the reason: the rate is not the writer's, `channels` is not as
-    /// long as the inlet is wide or names a channel the stream does not have, the format is not
-    /// supported, or cpal refused the stream.
+    /// Every error gives the writer back, through [`OpenError::into_inner`]. Its
+    /// [`kind`](OpenError::kind) is:
+    ///
+    /// * [`OpenErrorKind::Rate`] if `config.sample_rate` is not the inlet's rate.
+    /// * [`OpenErrorKind::Width`] if `channels` does not have one entry for each inlet channel.
+    /// * [`OpenErrorKind::Channel`] if `channels` names a channel the stream does not have.
+    /// * [`OpenErrorKind::Format`] if this crate cannot read `format`.
+    /// * [`OpenErrorKind::Stream`] if cpal could not build the stream.
     pub fn open(
         device: &cpal::Device,
         config: cpal::StreamConfig,
@@ -130,27 +199,29 @@ impl<F: Float> Input<F> {
         })
     }
 
-    /// Starts or resumes the callback.
+    /// Starts or resumes recording.
     ///
     /// # Errors
     ///
-    /// cpal's, when the backend cannot start the stream.
+    /// Returns cpal's error if the backend cannot start the stream.
     pub fn play(&self) -> Result<(), cpal::Error> {
         self.stream.play()
     }
 
-    /// Pauses the callback.
+    /// Pauses recording; [`play`](Self::play) resumes it.
     ///
     /// # Errors
     ///
-    /// cpal's; some backends cannot pause.
+    /// Returns cpal's error if the backend cannot pause the stream; some backends cannot pause.
     pub fn pause(&self) -> Result<(), cpal::Error> {
         self.stream.pause()
     }
 
-    /// What the callback has counted so far. Never waits: if the callback writes during every one
-    /// of its attempts to read, a call returns what the call before it read, so a reading is
-    /// never older than that.
+    /// Returns the counts and timings of the stream so far.
+    ///
+    /// It never waits for the callback. If the callback is writing during every attempt to read, the
+    /// call returns what the previous call read, so a reading is never older than that one.
+    /// [`InputStatus`] has an example.
     #[must_use]
     pub fn status(&self) -> InputStatus {
         let stream_now =
@@ -162,43 +233,60 @@ impl<F: Float> Input<F> {
         status
     }
 
-    /// What the stream reported next, as [`Output::next_event`](crate::Output::next_event).
+    /// Returns the next thing the stream reported, or `None` when there is nothing to read.
+    ///
+    /// The order and the kinds of event are those of
+    /// [`Output::next_event`](crate::Output::next_event).
     #[must_use]
     pub fn next_event(&self) -> Option<Event> {
         self.events.next_event()
     }
 
-    /// Whether the stream reports nothing more, as [`Output::is_closed`](crate::Output::is_closed).
+    /// Returns `true` once the stream can report nothing more, as
+    /// [`Output::is_closed`](crate::Output::is_closed) does.
     #[must_use]
     pub fn is_closed(&self) -> bool {
         self.events.is_closed()
     }
 
-    /// The stream, which from here on notifies `notifier` when it reports something and when it
-    /// [closes](Self::is_closed), for an app that would rather be woken than ask regularly. It is
-    /// notified once at the start too, for what was reported before.
+    /// Returns the stream set to notify `notifier` when there is something to read.
     ///
-    /// Several reports can be one wake-up, so call [`next_event`](Self::next_event) until it is
-    /// `None` each time. An [xrun](crate::InputStatus::xruns) is counted and does not notify.
+    /// It works as [`Output::with_notify`](crate::Output::with_notify) does, which has an example: the
+    /// notifier is notified when the stream reports an event, when it [closes](Self::is_closed), and
+    /// once during this call, for anything reported earlier. Several reports can arrive as one
+    /// wake-up, so read until [`next_event`](Self::next_event) returns `None` each time. An
+    /// [xrun](crate::InputStatus::xruns) is only counted and does not notify.
     ///
     /// # Panics
     ///
-    /// If the stream has a notifier already.
+    /// Panics if the stream already has a notifier.
     #[must_use]
     pub fn with_notify(self, notifier: Notifier) -> Self {
         self.events.notify_with(notifier);
         self
     }
 
-    /// Stops the stream and returns the writer, to open the next one with.
+    /// Stops the stream and returns the writer, so that another stream can be opened with it.
     ///
-    /// It waits for the backend as [`Output::stop`](crate::Output::stop) does.
+    /// It waits for the backend as [dropping an `Output`](crate::Output#dropping-it) does.
     ///
     /// # Errors
     ///
-    /// [`StopError::Panicked`] if the callback panicked, and the writer is dropped here.
-    /// [`StopError::NotReturned`] if the backend has not dropped the callback when the wait
-    /// ends, and the writer stays with the backend; on the web, with cpal's WebAudio backend.
+    /// * [`StopError::Panicked`] if the callback panicked. The writer is dropped here.
+    /// * [`StopError::NotReturned`] if the backend still has the callback when the wait ends. The
+    ///   writer stays with the backend. This is what happens in a web page with cpal's WebAudio
+    ///   backend.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use tutti_cpal::{Input, StopError};
+    /// use tutti_cpal::tutti_nodes_inlet::InletWriter;
+    ///
+    /// fn close(input: Input<f32>) -> Result<InletWriter<f32>, StopError> {
+    ///     input.stop()
+    /// }
+    /// ```
     pub fn stop(self) -> Result<InletWriter<F>, StopError> {
         let Self {
             stream, mut home, ..
