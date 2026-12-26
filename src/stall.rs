@@ -26,6 +26,10 @@ use web_time::Instant;
 /// let start = Instant::now();
 /// assert!(!stall.poll(10, start));
 /// assert!(stall.poll(10, start + Duration::from_millis(500)));
+/// // A new callback starts the wait again.
+/// assert!(!stall.poll(11, start + Duration::from_millis(600)));
+/// assert!(!stall.poll(11, start + Duration::from_millis(1_099)));
+/// assert!(stall.poll(11, start + Duration::from_millis(1_100)));
 /// ```
 ///
 /// In a program, pass [`Status::callbacks`](crate::Status::callbacks) and the current time:
@@ -54,6 +58,8 @@ impl StallTimer {
     ///
     /// `bound` has to be longer than the longest buffer lasts, or a healthy stream counts as
     /// stalled.
+    ///
+    /// See the [type's example](Self#examples).
     #[must_use]
     pub fn new(bound: Duration) -> Self {
         Self { bound, moved: None }

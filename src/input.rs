@@ -201,6 +201,8 @@ impl<F: Float> Input<F> {
 
     /// Starts or resumes recording.
     ///
+    /// See [`pause`](Self::pause) for an example.
+    ///
     /// # Errors
     ///
     /// Returns cpal's error if the backend cannot start the stream.
@@ -213,6 +215,21 @@ impl<F: Float> Input<F> {
     /// # Errors
     ///
     /// Returns cpal's error if the backend cannot pause the stream; some backends cannot pause.
+    ///
+    /// # Examples
+    ///
+    /// Stopping for a moment and going on, with the same stream:
+    ///
+    /// ```no_run
+    /// use std::{thread, time::Duration};
+    /// use tutti_cpal::{Input, cpal};
+    ///
+    /// fn take_a_break(input: &Input<f32>) -> Result<(), cpal::Error> {
+    ///     input.pause()?;
+    ///     thread::sleep(Duration::from_secs(1));
+    ///     input.play()
+    /// }
+    /// ```
     pub fn pause(&self) -> Result<(), cpal::Error> {
         self.stream.pause()
     }
