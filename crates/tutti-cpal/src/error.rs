@@ -3,8 +3,9 @@
 use tutti_audio_device::{DeviceError, DeviceErrorKind};
 
 /// Returns `error` with its message.
-// Copying a message allocates, and cpal can report from the audio thread. It is for a device that
-// fails or changes, never for an xrun, which is counted before it gets here.
+// cpal gives no way to take the message out, and copying it allocates, maybe on the audio thread.
+// cpal made it there too, and the device has failed or changed by then. An xrun, which can come at
+// any time while it plays, is counted before it gets here.
 pub(crate) fn device_error(error: cpal::Error) -> DeviceError {
     use cpal::ErrorKind;
     let kind = match error.kind() {
@@ -19,8 +20,13 @@ pub(crate) fn device_error(error: cpal::Error) -> DeviceError {
         ErrorKind::RealtimeDenied => DeviceErrorKind::RealtimeDenied,
         _ => DeviceErrorKind::Other,
     };
-    match error.message() {
-        Some(message) => DeviceError::new(kind).with_message(message.to_owned()),
-        None => DeviceError::new(kind),
+    let kind_only = DeviceError::new(kind);
+    match (error.message(), error.kind()) {
+        (Some(message), _) => kind_only.with_message(message.to_owned()),
+        (None, ErrorKind::ResourceExhausted) => {
+            kind_only.with_message("the system has no thread or memory left for it")
+        }
+        (None, ErrorKind::InvalidInput) => kind_only.with_message("the settings are not valid"),
+        (None, _) => kind_only,
     }
 }

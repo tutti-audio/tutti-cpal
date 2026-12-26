@@ -45,6 +45,9 @@ pub struct StreamConfig {
 /// A backend implements it, and [`Output::open`](crate::Output::open) takes it. The device's
 /// [`Display`] is its name, to show to a user.
 ///
+/// There is no `dyn OutputDevice`, because the stream is compiled for the graph's sample type. An
+/// app that chooses between several backends while it runs can put them in an enum.
+///
 /// # Examples
 ///
 /// A device without hardware, which throws the sound away. It asks for 10 ms at a time, on a thread
@@ -83,7 +86,7 @@ pub struct StreamConfig {
 ///
 ///     fn open_output<F: Float>(
 ///         &self,
-///         _: StreamConfig,
+///         config: StreamConfig,
 ///         mut callback: OutputCallback<F>,
 ///         _: Reporter,
 ///     ) -> Result<Box<dyn Stream>, DeviceError> {
@@ -92,7 +95,7 @@ pub struct StreamConfig {
 ///         let ends = Arc::new(AtomicBool::new(false));
 ///         let (is_playing, is_over) = (Arc::clone(&plays), Arc::clone(&ends));
 ///         let thread = thread::spawn(move || {
-///             let mut buffer = [0.0_f32; 480 * 2];
+///             let mut buffer = vec![0.0_f32; 480 * config.channels.count()];
 ///             while !is_over.load(Relaxed) {
 ///                 if is_playing.load(Relaxed) {
 ///                     let now = start.elapsed();
@@ -160,8 +163,11 @@ pub trait OutputDevice: Display {
 
     /// Creates a stream, not yet playing, that calls `callback` for each buffer it needs.
     ///
-    /// Apps call [`Output::open`](crate::Output::open) instead. The backend gives what goes wrong
-    /// later to `reporter`. It drops both when the stream is dropped, as soon as it can.
+    /// Apps call [`Output::open`](crate::Output::open) instead.
+    ///
+    /// Each buffer has to have the channels and the sample rate of `config`. The backend gives what
+    /// goes wrong later to `reporter`. It drops both when the stream is dropped, as soon as it can:
+    /// the app waits for the graph to come back.
     ///
     /// # Errors
     ///
@@ -208,6 +214,10 @@ pub trait InputDevice: Display {
 ///
 /// A backend implements it. Apps use it through [`Output`](crate::Output) and
 /// [`Input`](crate::Input).
+///
+/// It is [`Send`], so that the app can keep its `Output` on any thread. A backend whose handles
+/// have to stay on one thread, as those of JavaScript do, keeps them there and sends messages to
+/// them.
 pub trait Stream: Send {
     /// Starts or resumes calling the callback.
     ///

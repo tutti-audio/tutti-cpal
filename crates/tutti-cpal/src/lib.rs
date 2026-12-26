@@ -90,7 +90,7 @@ mod device;
 mod error;
 mod format;
 
-pub use device::Device;
+pub use device::{Device, stream_config};
 
 /// Runs the examples of the README as documentation tests.
 #[cfg(doctest)]

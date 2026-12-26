@@ -375,6 +375,9 @@ pub struct InputTime {
     /// When the device handed the buffer over.
     pub called: Duration,
     /// When the buffer's first frame was recorded.
+    ///
+    /// A backend that does not know gives [`Duration::MAX`]. A time after `called` counts as
+    /// unknown.
     pub recorded: Duration,
 }
 
@@ -395,6 +398,8 @@ impl<F: Float> core::fmt::Debug for InputCallback<F> {
 
 impl<F: Float> InputCallback<F> {
     /// Takes `data`, which holds one value for each channel, frame after frame.
+    ///
+    /// It has to hold whole frames, with the channels of the configuration that was opened.
     ///
     /// `T` is the sample format to convert from, and `from_device` makes it of the device's own
     /// type. It is `|value| value` where they are the same.

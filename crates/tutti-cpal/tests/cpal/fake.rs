@@ -35,6 +35,7 @@ struct State {
     opened: Option<(StreamConfig, SampleFormat)>,
     playing: bool,
     refuse: Option<ErrorKind>,
+    has_no_name: bool,
     refuse_fixed: bool,
     /// The configurations it was asked to open with.
     asked: Vec<StreamConfig>,
@@ -84,6 +85,11 @@ impl Fake {
     /// Makes every stream built from now on fail with `kind`.
     pub(crate) fn refuse(&self, kind: ErrorKind) {
         self.state().refuse = Some(kind);
+    }
+
+    /// Has no description from now on, as a device that is gone.
+    pub(crate) fn forget_name(&self) {
+        self.state().has_no_name = true;
     }
 
     /// Refuses every buffer size but its own.
@@ -223,6 +229,9 @@ impl DeviceTrait for Fake {
     type Stream = FakeStream;
 
     fn description(&self) -> Result<DeviceDescription, Error> {
+        if self.state().has_no_name {
+            return Err(Error::new(ErrorKind::DeviceNotAvailable));
+        }
         Ok(DeviceDescriptionBuilder::new("Fake").build())
     }
 

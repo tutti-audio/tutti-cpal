@@ -625,6 +625,8 @@ pub struct OutputTime {
     /// When the device asked for the buffer.
     pub called: Duration,
     /// When the buffer's first frame is heard.
+    ///
+    /// A backend that does not know gives zero. A time before `called` counts as unknown.
     pub heard: Duration,
 }
 
@@ -645,6 +647,8 @@ impl<F: Float> core::fmt::Debug for OutputCallback<F> {
 
 impl<F: Float> OutputCallback<F> {
     /// Fills `data`, which holds one value for each channel, frame after frame.
+    ///
+    /// It has to hold whole frames, with the channels of the configuration that was opened.
     ///
     /// `T` is the sample format to convert to, and `to_device` makes the device's own type of it.
     /// It is `|value| value` where they are the same. The buffer is silent if there is nothing to
