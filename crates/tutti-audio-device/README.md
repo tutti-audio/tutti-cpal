@@ -1,8 +1,8 @@
 # tutti-audio-device
 
-[![CI](https://github.com/tutti-audio/tutti-cpal/actions/workflows/ci.yml/badge.svg)](https://github.com/tutti-audio/tutti-cpal/actions/workflows/ci.yml)
+[![CI](https://github.com/tutti-audio/tutti-audio-device/actions/workflows/ci.yml/badge.svg)](https://github.com/tutti-audio/tutti-audio-device/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-orange.svg)](https://github.com/tutti-audio/tutti-cpal/blob/main/Cargo.toml)
+[![rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-orange.svg)](https://github.com/tutti-audio/tutti-audio-device/blob/main/Cargo.toml)
 
 tutti-audio-device lets a Rust program play an audio graph on a sound device, and record from one
 into a graph. An audio graph is a set of sound generators and effects wired together.
@@ -14,7 +14,7 @@ into a graph. An audio graph is a set of sound generators and effects wired toge
 * Support a new kind of device by implementing two small traits.
 
 The sound cards of Linux, macOS, Windows and web browsers are in
-[tutti-cpal](https://github.com/tutti-audio/tutti-cpal/tree/main/crates/tutti-cpal). Its page has a
+[tutti-cpal](https://github.com/tutti-audio/tutti-audio-device/tree/main/crates/tutti-cpal). Its page has a
 program to start from.
 
 ## Example
@@ -50,8 +50,8 @@ fn play(
 
 ## License
 
-Licensed under either of [Apache License, Version 2.0](https://github.com/tutti-audio/tutti-cpal/blob/main/LICENSE-APACHE) or
-[MIT license](https://github.com/tutti-audio/tutti-cpal/blob/main/LICENSE-MIT) at your option.
+Licensed under either of [Apache License, Version 2.0](https://github.com/tutti-audio/tutti-audio-device/blob/main/LICENSE-APACHE) or
+[MIT license](https://github.com/tutti-audio/tutti-audio-device/blob/main/LICENSE-MIT) at your option.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
 this crate by you, as defined in the Apache-2.0 license, shall be dual licensed as above,
