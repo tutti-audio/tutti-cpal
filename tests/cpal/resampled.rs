@@ -1,23 +1,23 @@
 //! A device at another rate than the graph's plays the same sound.
 
 use crate::fake::Fake;
-use crate::rig::{Rig, Signal, config, graph, play, ramp, speaker};
+use crate::rig::{Rig, Signal, add_mono, config, graph, play, ramp, speaker};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 use std::time::Duration;
 use tutti_cpal::cpal::{BufferSize, SampleFormat, StreamConfig};
 use tutti_cpal::tutti_buffers::ChannelCount;
-use tutti_cpal::tutti_graph::{ChannelMap, Frame, NodeKey, RenderMode, Samples};
+use tutti_cpal::tutti_graph::{ChannelMap, Frame, Graph, NodeKey, RenderMode, SampleRate, Samples};
 use tutti_cpal::web_time::Instant;
 use tutti_cpal::{OpenErrorKind, Output, Routing};
 
 const GRAPH: f64 = 48_000.0;
 
 /// The delay in frames of the graph: half the filter, which has 256 frames of the lower rate in steps
-/// of 8, and two frames, without one frame of the device.
+/// of 8, and three frames, without one frame of the device.
 fn delay(rate: u32) -> f64 {
     let stretch = (GRAPH / f64::from(rate)).max(1.0);
-    (256.0 * stretch / 8.0).ceil() * 4.0 + 2.0 - GRAPH / f64::from(rate)
+    (256.0 * stretch / 8.0).ceil() * 4.0 + 3.0 - GRAPH / f64::from(rate)
 }
 /// Rates below, above and far from the graph's.
 const RATES: [u32; 6] = [8_000, 22_050, 44_100, 47_999, 96_000, 192_000];
@@ -228,10 +228,11 @@ fn values_that_do_not_fit_are_counted() {
     );
     rig.call(&mut [0_i16; 1_000]);
     let before = rig.output.status().clipped;
-    let mut buffer = [0_i16; 100];
+    // It is converted in three parts.
+    let mut buffer = [0_i16; 3_000];
     rig.call(&mut buffer);
-    assert_eq!(buffer, [i16::MAX; 100]);
-    assert_eq!(rig.output.status().clipped, before + 100);
+    assert_eq!(buffer, [i16::MAX; 3_000]);
+    assert_eq!(rig.output.status().clipped, before + 3_000);
 }
 
 #[test]
@@ -340,15 +341,98 @@ fn a_stream_opened_with_the_renderer_goes_on() {
 }
 
 #[test]
-fn a_rate_of_zero_is_refused() {
+fn a_rate_that_cannot_be_converted_is_refused() {
+    let refused = |graph_rate, rate, routing| {
+        let builder = Graph::<f32>::builder().sample_rate(SampleRate::new(graph_rate).unwrap());
+        let parts = builder.build().unwrap();
+        let (fake, format) = (Fake::new(), SampleFormat::F32);
+        let stream = at(rate, 1);
+        let opened =
+            Output::open_resampled(&fake.device(), stream, format, routing, parts.renderer);
+        assert_eq!(fake.opened().is_some(), opened.is_ok());
+        opened.map(drop).map_err(|error| error.to_string())
+    };
+    let message = |rate, graph| {
+        Err(format!(
+            "the device rate {rate} differs from the graph or inlet rate {graph}"
+        ))
+    };
+    let none = Routing::new;
+    assert_eq!(refused(GRAPH, 0, none()), message(0, "48000"));
+    assert_eq!(
+        refused(44_100.5, 48_000, none()),
+        message(48_000, "44100.5")
+    );
+    assert_eq!(refused(GRAPH, 749, none()), message(749, "48000"));
+    assert_eq!(refused(GRAPH, 750, none()), Ok(()));
+}
+
+/// Both are wrong here, and the rate comes first.
+#[test]
+fn open_refuses_the_rate_before_the_routing() {
     let (renderer, _graph) = graph(ChannelMap::MONO, ramp(), RenderMode::Realtime);
     let (fake, format) = (Fake::new(), SampleFormat::F32);
-    let stream = at(0, 1);
-    let error = Output::open_resampled(&fake.device(), stream, format, Routing::new(), renderer);
+    let routing = Routing::new().connect(speaker(), 0, 5);
+    let error = Output::open(&fake.device(), at(44_100, 1), format, routing, renderer);
     let error = error.unwrap_err();
-    assert!(matches!(
-        error.kind(),
-        OpenErrorKind::Rate { device: 0, .. }
-    ));
-    assert_eq!(fake.opened(), None);
+    assert!(matches!(error.kind(), OpenErrorKind::Rate { .. }));
+}
+
+/// Two outputs of the graph whose channels have the same number.
+#[test]
+fn each_output_is_routed() {
+    let (source, other) = (NodeKey::new(3), NodeKey::new(4));
+    let routing = Routing::new().connect(other, 0, 0).connect(speaker(), 0, 1);
+    let mut rig = resampled(
+        Fake::new(),
+        ChannelMap::MONO,
+        Arc::new(|_, _| 0.25),
+        at(44_100, 2),
+        SampleFormat::I16,
+        routing,
+    );
+    // It takes the first graph, which makes room for another.
+    rig.call(&mut [0_i16; 2]);
+    add_mono(&mut rig.graph, source, other, Arc::new(|_, _| 0.5));
+    rig.call(&mut [0_i16; 2 * 1_000]);
+    let mut buffer = [0_i16; 2];
+    rig.call(&mut buffer);
+    assert_eq!(buffer, [16_384, 8_192]);
+}
+
+/// The time that a callback has is that of the device's frames.
+#[test]
+fn the_load_is_of_the_devices_time() {
+    let slow: Signal = Arc::new(|frame, _| {
+        if frame == 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        0.0
+    });
+    let rig = mono(192_000, slow);
+    // Four frames of the device are one of the graph.
+    rig.call(&mut [0.0_f32; 4]);
+    let status = rig.output.status();
+    let load = f64::from(status.peak_load);
+    assert!(load >= 0.02 * GRAPH && load <= status.busy.as_secs_f64() * GRAPH * 1.001);
+    assert_eq!(status.over_budget, 1);
+}
+
+/// A backend should not ask for a part of a frame, but it does no harm.
+#[test]
+fn a_part_of_a_frame_is_silent() {
+    let routing = Routing::straight(speaker(), ChannelCount::STEREO);
+    let map = ChannelMap::STEREO;
+    let rig = resampled(
+        Fake::new(),
+        map,
+        ramp(),
+        at(44_100, 2),
+        SampleFormat::F32,
+        routing,
+    );
+    let mut buffer = [9.0_f32; 1];
+    rig.call(&mut buffer);
+    assert_eq!(buffer, [0.0]);
+    assert!(rig.output.next_event().is_none());
 }

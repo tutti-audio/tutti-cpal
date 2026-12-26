@@ -131,7 +131,7 @@ impl<F: Float> Output<F> {
         routing: Routing,
         renderer: Renderer<F>,
     ) -> Result<Self, OpenError<Renderer<F>>> {
-        Self::open_with(device, config, format, routing, renderer, |_, _, _| None)
+        Self::open_with(device, config, format, routing, renderer, None)
     }
 
     /// Creates a stream, not yet playing, that sends the graph's sound to `device` at another sample
@@ -150,7 +150,8 @@ impl<F: Float> Output<F> {
     /// # Errors
     ///
     /// Those of [`open`](Self::open), except that [`OpenErrorKind::Rate`] means that one of the rates
-    /// is not a whole number of hertz above zero.
+    /// is not a whole number of hertz above zero, or that the graph's is more than 64 times the
+    /// device's.
     ///
     /// # Examples
     ///
@@ -183,37 +184,48 @@ impl<F: Float> Output<F> {
     where
         F: rubato::Sample,
     {
-        Self::open_with(device, config, format, routing, renderer, Resampler::new)
+        Self::open_with(
+            device,
+            config,
+            format,
+            routing,
+            renderer,
+            Some(Resampler::new),
+        )
     }
 
-    /// Opens a stream, with the result of `resampler` if the rates are different.
+    /// Opens a stream, with a resampler from `resampler` if the rates are different.
     fn open_with(
         device: &cpal::Device,
         config: cpal::StreamConfig,
         format: cpal::SampleFormat,
         routing: Routing,
         renderer: Renderer<F>,
-        resampler: impl FnOnce(SampleRate, u32, &[Connection]) -> Option<Resampler<F>>,
+        resampler: Option<NewResampler<F>>,
     ) -> Result<Self, OpenError<Renderer<F>>> {
         let graph = renderer.config();
         if graph.mode() == RenderMode::Offline {
             return Err(OpenError::new(OpenErrorKind::Offline, renderer));
         }
+        let rate = graph.sample_rate();
+        let is_same = f64::from(config.sample_rate) == rate.get();
+        let other_rate = OpenErrorKind::Rate {
+            device: config.sample_rate,
+            graph: rate,
+        };
+        if !is_same && resampler.is_none() {
+            return Err(OpenError::new(other_rate, renderer));
+        }
         let connections = match routing.resolve(config.channels) {
             Ok(connections) => connections,
             Err(kind) => return Err(OpenError::new(kind, renderer)),
         };
-        let rate = graph.sample_rate();
-        let resampler = if f64::from(config.sample_rate) == rate.get() {
-            None
-        } else if let Some(resampler) = resampler(rate, config.sample_rate, &connections) {
-            Some(resampler)
-        } else {
-            let kind = OpenErrorKind::Rate {
-                device: config.sample_rate,
-                graph: rate,
-            };
-            return Err(OpenError::new(kind, renderer));
+        let resampler = resampler
+            .filter(|_| !is_same)
+            .map(|new| new(rate, config.sample_rate, &connections));
+        let resampler = match resampler {
+            Some(None) => return Err(OpenError::new(other_rate, renderer)),
+            resampler => resampler.flatten(),
         };
         let (mut home, lodging) = home::channel();
         let (report, events) = events::channel();
@@ -243,6 +255,7 @@ impl<F: Float> Output<F> {
             renderer,
             connections,
             width: usize::from(config.channels),
+            rate: f64::from(config.sample_rate),
             resampler,
             tally,
             guard: Guard::new(),
@@ -417,12 +430,17 @@ impl<F: Float> Output<F> {
     }
 }
 
+/// Makes a resampler from the graph's rate to the device's, or `None` if it cannot.
+type NewResampler<F> = fn(SampleRate, u32, &[Connection]) -> Option<Resampler<F>>;
+
 /// What the callback renders with.
 struct Render<F: Float> {
     renderer: Renderer<F>,
     connections: Vec<Connection>,
     /// Device channels in a frame.
     width: usize,
+    /// The device's sample rate.
+    rate: f64,
     /// If the device has another sample rate than the graph.
     resampler: Option<Resampler<F>>,
     tally: Tally,
@@ -442,6 +460,7 @@ impl<F: Float> Render<F> {
             renderer,
             connections,
             width,
+            rate,
             resampler,
             tally,
             guard,
@@ -497,7 +516,8 @@ impl<F: Float> Render<F> {
                 }
             }
         });
-        tally.finish(frames, began.elapsed(), clipped, unrouted);
+        let budget = device_frames as f64 / *rate;
+        tally.finish(budget, began.elapsed(), clipped, unrouted);
     }
 }
 

@@ -15,13 +15,16 @@ pub(crate) const MAX_FRAMES: usize = 1024;
 /// The length of the filter, in frames of the lower rate.
 const FILTER_LEN: usize = 256;
 
-/// The largest number of times that the filter is made longer for a device with a low rate, which is
-/// enough from 192 kHz to 8 kHz.
-const MAX_STRETCH: f64 = 24.0;
+/// The most frames of the graph for one of the device. The filter is as many times longer, and so
+/// are the buffers.
+const MAX_STEP: f64 = 64.0;
 
-/// The silent frames in front of the graph's first one. With them, the frames that the graph has
-/// rendered for the device's are always enough for the filter.
-const MARGIN: usize = 2;
+/// The silent frames in front of the graph's first one.
+///
+/// Two make the frames that the graph has rendered for the device's enough for the filter. The third
+/// is for the filter's position, a float whose rounding adds up: by a few thousandths of a frame
+/// in a day.
+const MARGIN: usize = 3;
 
 /// The number of graph frames for each number of device frames, in whole numbers, so that it does
 /// not drift however long the stream plays.
@@ -82,12 +85,17 @@ pub(crate) struct Resampler<F: Float> {
 }
 
 impl<F: Float> Resampler<F> {
-    /// Returns `None` if a rate is not a whole number of hertz above zero.
+    /// Returns `None` if a rate is not a whole number of hertz above zero, or if the graph's is more
+    /// than [`MAX_STEP`] times the device's.
     pub(crate) fn new(graph: SampleRate, device: u32, connections: &[Connection]) -> Option<Self>
     where
         F: rubato::Sample,
     {
         let steps = Steps::new(graph, device)?;
+        let step = graph.get() / f64::from(device);
+        if step > MAX_STEP {
+            return None;
+        }
         let mut sources = Vec::new();
         for connection in connections {
             let source = (connection.key, connection.from);
@@ -95,9 +103,8 @@ impl<F: Float> Resampler<F> {
                 sources.push(source);
             }
         }
-        let stretch = (graph.get() / f64::from(device)).clamp(1.0, MAX_STRETCH);
         // `rubato` rounds the length up to a multiple of 8 too.
-        let filter_len = ((FILTER_LEN as f64 * stretch).ceil() as usize).next_multiple_of(8);
+        let filter_len = ((FILTER_LEN as f64 * step.max(1.0)).ceil() as usize).next_multiple_of(8);
         let filter = Async::<F>::new_sinc(
             f64::from(device) / graph.get(),
             1.0,
@@ -113,7 +120,7 @@ impl<F: Float> Resampler<F> {
             steps,
             rate: graph,
             // The filter is centred on its middle, and its first value is one device frame in.
-            delay: (filter_len / 2 + MARGIN) as f64 - graph.get() / f64::from(device),
+            delay: (filter_len / 2 + MARGIN) as f64 - step,
             input: channel(MARGIN + steps.max_frames(MAX_FRAMES)),
             waiting: MARGIN,
             output: channel(MAX_FRAMES),
@@ -145,6 +152,10 @@ impl<F: Float> Resampler<F> {
         frames: usize,
         render: impl FnOnce(usize, &mut Channels<'_, F>),
     ) {
+        self.frames = frames;
+        if frames == 0 {
+            return;
+        }
         let new = self.steps.frames(frames);
         self.steps.advance(frames);
         let end = self.waiting + new;
@@ -166,7 +177,6 @@ impl<F: Float> Resampler<F> {
             channel.copy_within(taken..end, 0);
         }
         self.waiting = end - taken;
-        self.frames = frames;
     }
 
     /// The device's frames of the source of `connection`, from the last [`process`](Self::process).
@@ -231,5 +241,29 @@ impl<F: Float + rubato::Sample> Filter<F> for Async<F> {
             .process_into_buffer(&input, &mut output, Some(&indexing))
             .expect("the channels have the size of the filter");
         taken.min(available)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rounding of the filter's position takes hours to add up, so a frame has to be left over
+    /// for it from the start.
+    #[test]
+    fn a_frame_is_always_left_over() {
+        let connections = [Connection {
+            key: NodeKey::new(1),
+            from: 0,
+            to: 0,
+        }];
+        for device in [8_000, 44_100, 47_999, 48_001, 96_000, 384_001] {
+            let graph = SampleRate::HZ_48000;
+            let mut resampler = Resampler::<f32>::new(graph, device, &connections).unwrap();
+            for frames in [1, 480, 7, 1_024, 64].into_iter().cycle().take(100) {
+                resampler.process(frames, |_, _| {});
+                assert!(resampler.waiting >= 1, "at {device} Hz");
+            }
+        }
     }
 }

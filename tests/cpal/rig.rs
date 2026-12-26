@@ -92,6 +92,21 @@ pub(crate) fn graph(
     (parts.renderer, graph)
 }
 
+/// Adds another source, `source`, that plays into another mono output, `output`.
+pub(crate) fn add_mono(graph: &mut Graph<f32>, source: NodeKey, output: NodeKey, signal: Signal) {
+    let map = ChannelMap::MONO;
+    let declaration = graph
+        .add(source, Source { map, signal })
+        .map_err(|error| error.to_string())
+        .unwrap();
+    let [out] = declaration.audio_outputs().indices().unwrap();
+    let sink = graph.add_output(output, map).unwrap();
+    graph
+        .connect(Wire::audio(Port::new(source, out), sink))
+        .unwrap();
+    graph.commit().unwrap();
+}
+
 pub(crate) fn config(channels: u16) -> StreamConfig {
     StreamConfig {
         channels,

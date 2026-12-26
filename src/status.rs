@@ -141,7 +141,7 @@ impl Status {
 
     /// Returns when `frame` is heard at the speaker.
     ///
-    /// The time is worked out from the newest callback that came with a playback time, at the stream's
+    /// The time is worked out from the newest callback that came with a playback time, at the graph's
     /// sample rate. Returns `None` before there is such a callback, and for a time [`Instant`] cannot
     /// hold.
     ///
@@ -391,7 +391,6 @@ impl Counts {
 pub(crate) struct Tally {
     counts: Counts,
     cell: SeqLockWriter<Counts>,
-    rate: SampleRate,
 }
 
 /// The control side's end of a cell.
@@ -428,7 +427,7 @@ impl<C: Pod> Readings<C> {
 pub(crate) fn tally(rate: SampleRate, frame: u64, buffer: usize) -> (Tally, Readings) {
     let counts = Counts::before_first(frame, buffer);
     let (cell, readings) = Readings::of(counts, rate);
-    (Tally { counts, cell, rate }, readings)
+    (Tally { counts, cell }, readings)
 }
 
 impl Tally {
@@ -466,15 +465,14 @@ impl Tally {
         self.cell.write(*counts);
     }
 
-    /// The callback ends, having taken `took` for its `frames` frames.
-    pub(crate) fn finish(&mut self, frames: usize, took: Duration, clipped: u64, unrouted: u64) {
+    /// The callback ends, having taken `took` for frames that play for `budget` seconds.
+    pub(crate) fn finish(&mut self, budget: f64, took: Duration, clipped: u64, unrouted: u64) {
         let counts = &mut self.counts;
         counts.busy_nanos = counts.busy_nanos.saturating_add(nanos(took));
         counts.clipped = counts.clipped.saturating_add(clipped);
         counts.unrouted = counts.unrouted.saturating_add(unrouted);
         counts.rendered = counts.next_frame;
-        if frames > 0 {
-            let budget = frames as f64 / self.rate.get();
+        if budget > 0.0 {
             let load = took.as_secs_f64() / budget;
             counts.peak_load = counts.peak_load.max(load);
             counts.over_budget += u64::from(load > 1.0);
@@ -660,7 +658,7 @@ mod tests {
         let status = read(&readings, 0, now);
         assert_eq!(status.rendered, Frame::new(1000));
         assert_eq!(status.next_frame, Frame::new(1480));
-        tally.finish(480, Duration::ZERO, 0, 0);
+        tally.finish(0.01, Duration::ZERO, 0, 0);
         assert_eq!(read(&readings, 0, now).rendered, Frame::new(1480));
     }
 
@@ -682,9 +680,9 @@ mod tests {
         let now = Instant::now();
         let ms = Duration::from_millis;
         // 480 frames last 10 ms.
-        tally.finish(480, ms(4), 0, 0);
-        tally.finish(480, ms(15), 2, 1);
-        tally.finish(480, ms(10), 1, 0);
+        tally.finish(0.01, ms(4), 0, 0);
+        tally.finish(0.01, ms(15), 2, 1);
+        tally.finish(0.01, ms(10), 1, 0);
         let status = read(&readings, 0, now);
         assert_eq!(status.busy, ms(29));
         assert_eq!(status.peak_load, 1.5);

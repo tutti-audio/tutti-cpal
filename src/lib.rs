@@ -90,7 +90,7 @@
 //!
 //! # Sample rates and channels
 //!
-//! A stream runs at the graph's sample rate (frames per second, where a *frame* is one value
+//! A graph has one sample rate (frames per second, where a *frame* is one value
 //! for every channel). A device with another rate is an error at
 //! [`Output::open`], and [`Output::open_resampled`] converts for it. The crate mixes no channels:
 //! that is done by nodes in the graph.
