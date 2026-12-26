@@ -139,8 +139,8 @@ pub enum OpenErrorKind {
         /// The number of channels the inlet has.
         inlet: usize,
     },
-    /// The graph was built to render offline (not in step with a device), where its nodes may stop to
-    /// wait or to allocate memory, which a sound callback must not.
+    /// The graph was built to render offline (not in step with a device), where its nodes may stop
+    /// to wait or to allocate memory, which a sound callback must not.
     #[error("the renderer was prepared for offline rendering")]
     Offline,
 }

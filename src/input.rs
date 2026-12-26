@@ -111,14 +111,14 @@ impl<F: Float> Input<F> {
     /// Creates a stream, not yet recording, that pushes what `device` records into `writer`.
     ///
     /// `config` and `format` are used as given; `device.default_input_config()` gives a pair that
-    /// works. `channels` picks the device channels to record, counted from 0: `channels[0]` feeds the
-    /// inlet's channel 0, and so on. One device channel may be picked more than once, so `&[0, 0]`
-    /// feeds a mono microphone into both channels of a stereo inlet. Call [`play`](Self::play) to
-    /// start.
+    /// works. `channels` picks the device channels to record, counted from 0: `channels[0]` feeds
+    /// the inlet's channel 0, and so on. One device channel may be picked more than once, so
+    /// `&[0, 0]` feeds a mono microphone into both channels of a stereo inlet. Call
+    /// [`play`](Self::play) to start.
     ///
     /// The stream's sample rate (frames per second) must be the rate the inlet was made for. Some
-    /// backends resample internally, such as ALSA's `plug` devices, so a rate that a device lists does
-    /// not show that its converter runs at that rate.
+    /// backends resample internally, such as ALSA's `plug` devices, so a rate that a device lists
+    /// does not show that its converter runs at that rate.
     ///
     /// The [type's example](Self#examples) shows a call.
     ///
@@ -219,8 +219,8 @@ impl<F: Float> Input<F> {
 
     /// Returns the counts and timings of the stream so far.
     ///
-    /// It never waits for the callback. If the callback is writing during every attempt to read, the
-    /// call returns what the previous call read, so a reading is never older than that one.
+    /// It never waits for the callback. If the callback is writing during every attempt to read,
+    /// the call returns what the previous call read, so a reading is never older than that one.
     /// [`InputStatus`] has an example.
     #[must_use]
     pub fn status(&self) -> InputStatus {
@@ -251,11 +251,11 @@ impl<F: Float> Input<F> {
 
     /// Returns the stream set to notify `notifier` when there is something to read.
     ///
-    /// It works as [`Output::with_notify`](crate::Output::with_notify) does, which has an example: the
-    /// notifier is notified when the stream reports an event, when it [closes](Self::is_closed), and
-    /// once during this call, for anything reported earlier. Several reports can arrive as one
-    /// wake-up, so read until [`next_event`](Self::next_event) returns `None` each time. An
-    /// [xrun](crate::InputStatus::xruns) is only counted and does not notify.
+    /// It works as [`Output::with_notify`](crate::Output::with_notify) does, which has an example:
+    /// the notifier is notified when the stream reports an event, when it
+    /// [closes](Self::is_closed), and once during this call, for anything reported earlier. Several
+    /// reports can arrive as one wake-up, so read until [`next_event`](Self::next_event) returns
+    /// `None` each time. An [xrun](crate::InputStatus::xruns) is only counted and does not notify.
     ///
     /// # Panics
     ///

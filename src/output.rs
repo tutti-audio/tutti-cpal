@@ -107,8 +107,8 @@ impl<F: Float> Output<F> {
     /// must be the rate the graph was built for. For a device that does not have that rate, use
     /// [`open_resampled`](Self::open_resampled).
     ///
-    /// A short buffer gives a short delay between a change and hearing it, and cpal's default buffer
-    /// can be very long. [`BufferSize::Fixed(512)`](cpal::BufferSize::Fixed) is a good
+    /// A short buffer gives a short delay between a change and hearing it, and cpal's default
+    /// buffer can be very long. [`BufferSize::Fixed(512)`](cpal::BufferSize::Fixed) is a good
     /// `config.buffer_size` where the device takes it.
     ///
     /// The [type's example](Self#examples) shows a call.
@@ -134,24 +134,25 @@ impl<F: Float> Output<F> {
         Self::open_with(device, config, format, routing, renderer, None)
     }
 
-    /// Creates a stream, not yet playing, that sends the graph's sound to `device` at another sample
-    /// rate than the graph's.
+    /// Creates a stream, not yet playing, that sends the graph's sound to `device` at another
+    /// sample rate than the graph's.
     ///
-    /// It is [`open`](Self::open), but `config.sample_rate` can be any that the device has. If it is
-    /// the graph's rate, nothing is resampled and the two do the same.
+    /// It is [`open`](Self::open), but `config.sample_rate` can be any that the device has. If it
+    /// is the graph's rate, nothing is resampled and the two do the same.
     ///
-    /// Use it for a device that does not have the graph's rate. Where it has that rate, `open` sounds
-    /// as good or better and takes less work: the conversion delays the sound by about 130 frames of
-    /// the lower rate (2.9 ms at 44.1 kHz), and removes what is close to half of that rate or above it.
+    /// Use it for a device that does not have the graph's rate. Where it has that rate, `open`
+    /// sounds as good or better and takes less work: the conversion delays the sound by about 130
+    /// frames of the lower rate (2.9 ms at 44.1 kHz), and removes what is close to half of that
+    /// rate or above it.
     ///
     /// The frames of a [`Status`] are the graph's, as in every stream, and its times include the
     /// delay. So a device at 44.1 kHz that asks for 441 frames counts as 480 of a graph at 48 kHz.
     ///
     /// # Errors
     ///
-    /// Those of [`open`](Self::open), except that [`OpenErrorKind::Rate`] means that one of the rates
-    /// is not a whole number of hertz above zero, or that the graph's is more than 64 times the
-    /// device's.
+    /// Those of [`open`](Self::open), except that [`OpenErrorKind::Rate`] means that one of the
+    /// rates is not a whole number of hertz above zero, or that the graph's is more than 64 times
+    /// the device's.
     ///
     /// # Examples
     ///
@@ -278,8 +279,8 @@ impl<F: Float> Output<F> {
 
     /// Returns the counts and timings of the stream so far.
     ///
-    /// It never waits for the callback. If the callback is writing during every attempt to read, the
-    /// call returns what the previous call read, so a reading is never older than that one.
+    /// It never waits for the callback. If the callback is writing during every attempt to read,
+    /// the call returns what the previous call read, so a reading is never older than that one.
     ///
     /// # Examples
     ///
@@ -303,8 +304,8 @@ impl<F: Float> Output<F> {
 
     /// Returns the next thing the stream reported, or `None` when there is nothing to read.
     ///
-    /// A panic of the callback comes first, then the loss of the stream, then the oldest notice. The
-    /// call never waits. Call it regularly until it returns `None`, or use
+    /// A panic of the callback comes first, then the loss of the stream, then the oldest notice.
+    /// The call never waits. Call it regularly until it returns `None`, or use
     /// [`with_notify`](Self::with_notify) to be woken. [`Event`] has an example.
     #[must_use]
     pub fn next_event(&self) -> Option<Event> {
@@ -313,8 +314,8 @@ impl<F: Float> Output<F> {
 
     /// Returns `true` once the stream can report nothing more.
     ///
-    /// That is when the backend has dropped the stream's callbacks. Events reported before are still
-    /// there to read, so call this first and then read the events.
+    /// That is when the backend has dropped the stream's callbacks. Events reported before are
+    /// still there to read, so call this first and then read the events.
     ///
     /// # Examples
     ///
@@ -337,13 +338,13 @@ impl<F: Float> Output<F> {
 
     /// Returns the stream set to notify `notifier` when there is something to read.
     ///
-    /// Use it in a program that would rather be woken than call [`next_event`](Self::next_event) on a
-    /// timer. The notifier is notified when the stream reports an event, when it
+    /// Use it in a program that would rather be woken than call [`next_event`](Self::next_event) on
+    /// a timer. The notifier is notified when the stream reports an event, when it
     /// [closes](Self::is_closed), and once during this call, for anything reported earlier.
     ///
-    /// Several reports can arrive as one wake-up, so read until `next_event` returns `None` each time.
-    /// An [xrun](crate::Status::xruns) is only counted and does not notify. See [`tutti_rt_notify`]
-    /// for how to wait on a notifier.
+    /// Several reports can arrive as one wake-up, so read until `next_event` returns `None` each
+    /// time. An [xrun](crate::Status::xruns) is only counted and does not notify. See
+    /// [`tutti_rt_notify`] for how to wait on a notifier.
     ///
     /// # Panics
     ///
@@ -378,9 +379,9 @@ impl<F: Float> Output<F> {
 
     /// Stops the stream and returns the renderer, so that another stream can be opened with it.
     ///
-    /// Use this to move to another device, or to start again after [`Event::Lost`]. It waits for the
-    /// backend as [dropping an `Output`](Self#dropping-it) does. The `unplug` example reopens a stream
-    /// this way.
+    /// Use this to move to another device, or to start again after [`Event::Lost`]. It waits for
+    /// the backend as [dropping an `Output`](Self#dropping-it) does. The `unplug` example reopens a
+    /// stream this way.
     ///
     /// # Errors
     ///

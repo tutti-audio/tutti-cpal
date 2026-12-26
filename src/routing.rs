@@ -70,9 +70,9 @@ impl Routing {
 
     /// Also plays channel `from` of graph output `key` on device channel `to`.
     ///
-    /// The device channel is checked when the stream opens. The graph's side is not: while the graph
-    /// has no output `key`, or that output has no channel `from`, the device channel is silent and
-    /// [`Status::unrouted`](crate::Status::unrouted) counts it.
+    /// The device channel is checked when the stream opens. The graph's side is not: while the
+    /// graph has no output `key`, or that output has no channel `from`, the device channel is
+    /// silent and [`Status::unrouted`](crate::Status::unrouted) counts it.
     ///
     /// # Examples
     ///

@@ -39,15 +39,15 @@ use web_time::Instant;
 ///
 /// # Frame numbers
 ///
-/// Frames are the graph's. In a stream that [resamples](crate::Output::open_resampled), they are not
-/// as many as the device's, and two callbacks of one length can differ by one frame:
+/// Frames are the graph's. In a stream that [resamples](crate::Output::open_resampled), they are
+/// not as many as the device's, and two callbacks of one length can differ by one frame:
 /// [`max_callback`](Self::max_callback) is then the longer one.
 ///
 /// [`Frame`] numbers count the frames the graph has rendered, from the start of its renderer, so
 /// they carry on across a [`stop`](crate::Output::stop) and a new stream. What a callback renders
-/// before the graph's first [`commit`](tutti_graph::Graph::commit) reaches it is not counted. Until that commit arrives,
-/// [`next_frame`](Self::next_frame) and [`rendered`](Self::rendered) still read the newest
-/// callback's length past the count.
+/// before the graph's first [`commit`](tutti_graph::Graph::commit) reaches it is not counted. Until
+/// that commit arrives, [`next_frame`](Self::next_frame) and [`rendered`](Self::rendered) still
+/// read the newest callback's length past the count.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct Status {
@@ -67,22 +67,22 @@ pub struct Status {
     /// Before the first callback this is the expected size: the stream's buffer size, or, where the
     /// backend cannot say and none was asked for, the graph's largest block.
     pub min_callback: Samples,
-    /// The most frames one callback has asked for. Before the first callback it is the expected size,
-    /// as for [`min_callback`](Self::min_callback).
+    /// The most frames one callback has asked for. Before the first callback it is the expected
+    /// size, as for [`min_callback`](Self::min_callback).
     pub max_callback: Samples,
     /// The total time spent inside the callback.
     pub busy: Duration,
     /// The highest share of its time budget that a callback has used.
     ///
-    /// The budget is how long the callback's frames take to play: 1.0 is all of it, and above 1.0 the
-    /// sound arrives late.
+    /// The budget is how long the callback's frames take to play: 1.0 is all of it, and above 1.0
+    /// the sound arrives late.
     pub peak_load: f32,
     /// The number of callbacks that took longer than their frames take to play.
     pub over_budget: u64,
     /// The number of values that were too large for the device's integer format and were clipped.
     pub clipped: u64,
-    /// The number of blocks in which a connected graph output or channel did not exist, and so played
-    /// silence.
+    /// The number of blocks in which a connected graph output or channel did not exist, and so
+    /// played silence.
     pub unrouted: u64,
     /// The number of underruns and overruns the backend has reported: glitches where sound was not
     /// delivered in time.
@@ -94,8 +94,8 @@ pub struct Status {
     /// chip that turns numbers into a signal), as the backend reported it, with the delay of the
     /// resampling added if there is one.
     ///
-    /// `None` before the first callback, and when the backend gives a playback time earlier than the
-    /// callback's.
+    /// `None` before the first callback, and when the backend gives a playback time earlier than
+    /// the callback's.
     pub latency: Option<Duration>,
     /// From the newest callback with a playback time.
     heard: Option<Anchor>,
@@ -124,11 +124,12 @@ impl Status {
     ///
     /// The extra callback covers one more callback starting between this reading and the change
     /// reaching the graph. It does not cover your thread being stopped for longer than one callback
-    /// lasts (1.3 ms for 64 frames at 48 kHz), or a backend that asks for several buffers at once, as
-    /// some do when they start. Add frames of your own where you need more; a node counts a change
-    /// that arrives late.
+    /// lasts (1.3 ms for 64 frames at 48 kHz), or a backend that asks for several buffers at once,
+    /// as some do when they start. Add frames of your own where you need more; a node counts a
+    /// change that arrives late.
     ///
-    /// The device's latency is not included: it delays when a frame is heard, not when it is rendered.
+    /// The device's latency is not included: it delays when a frame is heard, not when it is
+    /// rendered.
     #[must_use]
     pub fn earliest_frame(&self, graph_latency: Samples) -> Frame {
         Frame::new(
@@ -141,9 +142,9 @@ impl Status {
 
     /// Returns when `frame` is heard at the speaker.
     ///
-    /// The time is worked out from the newest callback that came with a playback time, at the graph's
-    /// sample rate. Returns `None` before there is such a callback, and for a time [`Instant`] cannot
-    /// hold.
+    /// The time is worked out from the newest callback that came with a playback time, at the
+    /// graph's sample rate. Returns `None` before there is such a callback, and for a time
+    /// [`Instant`] cannot hold.
     ///
     /// A stream that has stalled does not move this on, so for a frame far past
     /// [`next_frame`](Self::next_frame) the answer is a guess.
@@ -220,8 +221,8 @@ pub struct InputStatus {
     /// The number of errors from the backend that were dropped because there was no room to queue
     /// them as an [`Event`](crate::Event).
     pub events_lost: u64,
-    /// How long before the newest callback its first frame was at the microphone's converter, as the
-    /// backend reported it.
+    /// How long before the newest callback its first frame was at the microphone's converter, as
+    /// the backend reported it.
     ///
     /// `None` before the first callback, and when the backend gives a capture time later than the
     /// callback's.
@@ -239,9 +240,9 @@ pub struct InputStatus {
 impl InputStatus {
     /// Returns when `frame` was recorded.
     ///
-    /// The time is worked out from the newest callback that came with a capture time, at the stream's
-    /// sample rate. Returns `None` before there is such a callback, and for a time [`Instant`] cannot
-    /// hold.
+    /// The time is worked out from the newest callback that came with a capture time, at the
+    /// stream's sample rate. Returns `None` before there is such a callback, and for a time
+    /// [`Instant`] cannot hold.
     ///
     /// # Examples
     ///
@@ -272,11 +273,13 @@ impl InputStatus {
     ///
     /// An inlet counts the frames it has accepted, which is what the `input` field of an
     /// [`InletPosition`](tutti_nodes_inlet::InletPosition) means. That count includes frames its
-    /// writer accepted before this stream opened and leaves out dropped ones, so it differs from the
-    /// device's numbering. Use this to find where in the graph's output a recorded moment ended up.
+    /// writer accepted before this stream opened and leaves out dropped ones, so it differs from
+    /// the device's numbering. Use this to find where in the graph's output a recorded moment ended
+    /// up.
     ///
-    /// Returns `None` for a frame whose callback has not ended. It also returns `None` for a frame in
-    /// or before the newest callback that dropped frames, because this reading cannot tell its number.
+    /// Returns `None` for a frame whose callback has not ended. It also returns `None` for a frame
+    /// in or before the newest callback that dropped frames, because this reading cannot tell its
+    /// number.
     ///
     /// # Examples
     ///

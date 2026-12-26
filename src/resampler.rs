@@ -21,9 +21,9 @@ const MAX_STEP: f64 = 64.0;
 
 /// The silent frames in front of the graph's first one.
 ///
-/// Two make the frames that the graph has rendered for the device's enough for the filter. The third
-/// is for the filter's position, a float whose rounding adds up: by a few thousandths of a frame
-/// in a day.
+/// Two make the frames that the graph has rendered for the device's enough for the filter. The
+/// third is for the filter's position, a float whose rounding adds up: by a few thousandths of a
+/// frame in a day.
 const MARGIN: usize = 3;
 
 /// The number of graph frames for each number of device frames, in whole numbers, so that it does
@@ -85,8 +85,8 @@ pub(crate) struct Resampler<F: Float> {
 }
 
 impl<F: Float> Resampler<F> {
-    /// Returns `None` if a rate is not a whole number of hertz above zero, or if the graph's is more
-    /// than [`MAX_STEP`] times the device's.
+    /// Returns `None` if a rate is not a whole number of hertz above zero, or if the graph's is
+    /// more than [`MAX_STEP`] times the device's.
     pub(crate) fn new(graph: SampleRate, device: u32, connections: &[Connection]) -> Option<Self>
     where
         F: rubato::Sample,
