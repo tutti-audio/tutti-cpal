@@ -1659,6 +1659,7 @@ dependencies = [
  "assert_no_alloc",
  "bytemuck",
  "cpal",
+ "rubato",
  "thiserror 2.0.24",
  "tutti-buffers",
  "tutti-graph",

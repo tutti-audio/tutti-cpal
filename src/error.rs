@@ -107,7 +107,10 @@ pub enum OpenErrorKind {
     /// are not supported.
     #[error("sample format {0} is not supported")]
     Format(SampleFormat),
-    /// The stream's sample rate differs from the graph's or the inlet's. Nothing resamples.
+    /// The stream's sample rate differs from the graph's or the inlet's.
+    ///
+    /// To play at another rate, use [`Output::open_resampled`](crate::Output::open_resampled). From
+    /// it, this means that one of the rates is not a whole number of hertz above zero.
     #[error("the device rate {device} differs from the graph or inlet rate {}", .graph.get())]
     Rate {
         /// The rate in the stream's configuration, in hertz (frames per second).

@@ -4,13 +4,14 @@ use crate::events::{self, Events, Report};
 use crate::format::{DeviceSample, WithSample, with_format};
 use crate::guard::Guard;
 use crate::home::{self, Home, Lodging};
+use crate::resampler::{MAX_FRAMES, Resampler};
 use crate::routing::Connection;
 use crate::status::{self, Readings, Status, Tally};
 use crate::{Event, OpenError, OpenErrorKind, Routing, StopError};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use std::time::Duration;
-use tutti_buffers::Sample;
-use tutti_graph::{Float, RenderMode, Renderer, Samples};
+use tutti_buffers::{Planes, Sample};
+use tutti_graph::{Float, NodeKey, RenderMode, Renderer, SampleRate, Samples};
 use tutti_rt_notify::Notifier;
 use tutti_rt_scope::RealtimeScope;
 use web_time::Instant;
@@ -103,7 +104,8 @@ impl<F: Float> Output<F> {
     /// `renderer` computes the sound. Call [`play`](Self::play) to start.
     ///
     /// The stream's sample rate (frames per second, where a *frame* is one value for every channel)
-    /// must be the rate the graph was built for. Nothing resamples.
+    /// must be the rate the graph was built for. For a device that does not have that rate, use
+    /// [`open_resampled`](Self::open_resampled).
     ///
     /// A short buffer gives a short delay between a change and hearing it, and cpal's default buffer
     /// can be very long. [`BufferSize::Fixed(512)`](cpal::BufferSize::Fixed) is a good
@@ -129,21 +131,89 @@ impl<F: Float> Output<F> {
         routing: Routing,
         renderer: Renderer<F>,
     ) -> Result<Self, OpenError<Renderer<F>>> {
+        Self::open_with(device, config, format, routing, renderer, |_, _, _| None)
+    }
+
+    /// Creates a stream, not yet playing, that sends the graph's sound to `device` at another sample
+    /// rate than the graph's.
+    ///
+    /// It is [`open`](Self::open), but `config.sample_rate` can be any that the device has. If it is
+    /// the graph's rate, nothing is resampled and the two do the same.
+    ///
+    /// Use it for a device that does not have the graph's rate. Where it has that rate, `open` sounds
+    /// as good or better and takes less work: the conversion delays the sound by about 130 frames of
+    /// the lower rate (2.9 ms at 44.1 kHz), and removes what is close to half of that rate or above it.
+    ///
+    /// The frames of a [`Status`] are the graph's, as in every stream, and its times include the
+    /// delay. So a device at 44.1 kHz that asks for 441 frames counts as 480 of a graph at 48 kHz.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`open`](Self::open), except that [`OpenErrorKind::Rate`] means that one of the rates
+    /// is not a whole number of hertz above zero.
+    ///
+    /// # Examples
+    ///
+    /// Playing at the rate that the device prefers:
+    ///
+    /// ```no_run
+    /// use tutti_cpal::cpal::traits::DeviceTrait;
+    /// use tutti_cpal::tutti_graph::Renderer;
+    /// use tutti_cpal::{Output, Routing, cpal};
+    ///
+    /// fn play(
+    ///     device: &cpal::Device,
+    ///     routing: Routing,
+    ///     renderer: Renderer<f32>,
+    /// ) -> Result<Output<f32>, Box<dyn std::error::Error>> {
+    ///     let default = device.default_output_config()?;
+    ///     let (config, format) = (default.config(), default.sample_format());
+    ///     let output = Output::open_resampled(device, config, format, routing, renderer)?;
+    ///     output.play()?;
+    ///     Ok(output)
+    /// }
+    /// ```
+    pub fn open_resampled(
+        device: &cpal::Device,
+        config: cpal::StreamConfig,
+        format: cpal::SampleFormat,
+        routing: Routing,
+        renderer: Renderer<F>,
+    ) -> Result<Self, OpenError<Renderer<F>>>
+    where
+        F: rubato::Sample,
+    {
+        Self::open_with(device, config, format, routing, renderer, Resampler::new)
+    }
+
+    /// Opens a stream, with the result of `resampler` if the rates are different.
+    fn open_with(
+        device: &cpal::Device,
+        config: cpal::StreamConfig,
+        format: cpal::SampleFormat,
+        routing: Routing,
+        renderer: Renderer<F>,
+        resampler: impl FnOnce(SampleRate, u32, &[Connection]) -> Option<Resampler<F>>,
+    ) -> Result<Self, OpenError<Renderer<F>>> {
         let graph = renderer.config();
         if graph.mode() == RenderMode::Offline {
             return Err(OpenError::new(OpenErrorKind::Offline, renderer));
         }
+        let connections = match routing.resolve(config.channels) {
+            Ok(connections) => connections,
+            Err(kind) => return Err(OpenError::new(kind, renderer)),
+        };
         let rate = graph.sample_rate();
-        if f64::from(config.sample_rate) != rate.get() {
+        let resampler = if f64::from(config.sample_rate) == rate.get() {
+            None
+        } else if let Some(resampler) = resampler(rate, config.sample_rate, &connections) {
+            Some(resampler)
+        } else {
             let kind = OpenErrorKind::Rate {
                 device: config.sample_rate,
                 graph: rate,
             };
             return Err(OpenError::new(kind, renderer));
-        }
-        let connections = match routing.resolve(config.channels) {
-            Ok(connections) => connections,
-            Err(kind) => return Err(OpenError::new(kind, renderer)),
         };
         let (mut home, lodging) = home::channel();
         let (report, events) = events::channel();
@@ -162,7 +232,10 @@ impl<F: Float> Output<F> {
         };
         // What a callback is expected to ask for, until one has.
         let buffer = match (stream.buffer_size(), config.buffer_size) {
-            (Ok(frames), _) | (Err(_), cpal::BufferSize::Fixed(frames)) => frames as usize,
+            (Ok(frames), _) | (Err(_), cpal::BufferSize::Fixed(frames)) => {
+                let frames = frames as usize;
+                resampler.as_ref().map_or(frames, |r| r.max_frames(frames))
+            }
             (Err(_), cpal::BufferSize::Default) => graph.max_block().samples().get(),
         };
         let (tally, readings) = status::tally(rate, renderer.frames_rendered(), buffer);
@@ -170,6 +243,7 @@ impl<F: Float> Output<F> {
             renderer,
             connections,
             width: usize::from(config.channels),
+            resampler,
             tally,
             guard: Guard::new(),
         };
@@ -349,6 +423,8 @@ struct Render<F: Float> {
     connections: Vec<Connection>,
     /// Device channels in a frame.
     width: usize,
+    /// If the device has another sample rate than the graph.
+    resampler: Option<Resampler<F>>,
     tally: Tally,
     guard: Guard,
 }
@@ -366,11 +442,21 @@ impl<F: Float> Render<F> {
             renderer,
             connections,
             width,
+            resampler,
             tally,
             guard,
         } = self;
         let width = (*width).max(1);
-        let frames = data.len() / width;
+        let device_frames = data.len() / width;
+        // The frames of the graph, the most there can be in such a callback, and their delay.
+        let (frames, max_frames, delay) = match resampler {
+            Some(resampler) => (
+                resampler.frames(device_frames),
+                resampler.max_frames(device_frames),
+                resampler.delay(),
+            ),
+            None => (device_frames, device_frames, Duration::ZERO),
+        };
         let at = info.timestamp();
         // A playback time before the callback's own is no time.
         let timing = at
@@ -379,54 +465,120 @@ impl<F: Float> Render<F> {
             .map(|latency| {
                 let playback = at.playback.as_nanos();
                 let playback = Duration::from_nanos(u64::try_from(playback).unwrap_or(u64::MAX));
-                (latency, playback)
+                (latency + delay, playback.saturating_add(delay))
             });
         // Before anything renders, so that a reading never names a frame already claimed.
-        tally.start(renderer.frames_rendered(), frames, timing);
+        tally.start(renderer.frames_rendered(), frames, max_frames, timing);
         let (mut clipped, mut unrouted) = (0, 0);
         guard.run(data, D::silence(), report, |data| {
-            let largest = renderer.config().max_block().samples().get();
-            // Blocks in which every connection found its channel.
-            let mut complete = 0;
-            let (mut block_at, mut found) = (None, 0);
-            renderer.render(Samples::new(frames), |offset, key, planes| {
-                if block_at != Some(offset) {
-                    (block_at, found) = (Some(offset), 0);
-                }
-                let block = &mut data[offset.get() * width..];
-                for connection in connections.iter().filter(|c| c.key == key) {
-                    let Some(plane) = planes.get_plane(connection.from) else {
-                        continue;
-                    };
-                    found += 1;
-                    if found == connections.len() {
-                        complete += 1;
-                    }
-                    let mut slots = block
-                        .iter_mut()
-                        .skip(usize::from(connection.to))
-                        .step_by(width);
-                    // A chunk at a time: converting one costs a fraction of converting it
-                    // value by value, which shows at many channels.
-                    for values in plane.chunks(CHUNK) {
-                        let mut converted = [<D::Tutti as Sample>::SILENCE; CHUNK];
-                        let converted = &mut converted[..values.len()];
-                        // The two slices are as long as each other, so this does not fail.
-                        clipped += tutti_buffers::convert(values, converted).unwrap_or(0);
-                        for (&value, slot) in converted.iter().zip(&mut slots) {
-                            *slot = D::from_tutti(value);
-                        }
-                    }
-                }
-            });
-            unrouted = if connections.is_empty() {
-                0
-            } else {
-                frames.div_ceil(largest) as u64 - complete
+            let mut routed = Routed::new(connections, renderer);
+            let Some(resampler) = resampler else {
+                renderer.render(Samples::new(frames), |offset, key, planes| {
+                    let block = &mut data[offset.get() * width..];
+                    routed.block(offset, key, planes, |connection, plane| {
+                        clipped += write(plane, block, width, connection.to);
+                    });
+                });
+                unrouted = routed.missing(frames);
+                return;
             };
+            for data in data.chunks_mut(MAX_FRAMES * width) {
+                resampler.process(data.len() / width, |frames, channels| {
+                    renderer.render(Samples::new(frames), |offset, key, planes| {
+                        routed.block(offset, key, planes, |connection, plane| {
+                            channels.write(key, connection.from, offset.get(), plane);
+                        });
+                    });
+                    unrouted += routed.missing(frames);
+                });
+                for connection in connections.iter() {
+                    let values = resampler.output(connection);
+                    clipped += write(values, data, width, connection.to);
+                }
+            }
         });
         tally.finish(frames, began.elapsed(), clipped, unrouted);
     }
+}
+
+/// Which connections found their channel of the graph.
+struct Routed<'a> {
+    connections: &'a [Connection],
+    /// The most frames in a block of the graph.
+    max_block: usize,
+    /// The block that is being rendered, and the connections that found their channel in it.
+    block: (Option<Samples>, usize),
+    /// The blocks in which every connection did.
+    complete: u64,
+}
+
+impl<'a> Routed<'a> {
+    fn new<F: Float>(connections: &'a [Connection], renderer: &Renderer<F>) -> Self {
+        Self {
+            connections,
+            max_block: renderer.config().max_block().samples().get(),
+            block: (None, 0),
+            complete: 0,
+        }
+    }
+
+    /// Gives `play` the channels of graph output `key` that are connected.
+    fn block<F: Float>(
+        &mut self,
+        offset: Samples,
+        key: NodeKey,
+        planes: Planes<'_, F>,
+        mut play: impl FnMut(&Connection, &[F]),
+    ) {
+        if self.block.0 != Some(offset) {
+            self.block = (Some(offset), 0);
+        }
+        for connection in self.connections.iter().filter(|c| c.key == key) {
+            let Some(plane) = planes.get_plane(connection.from) else {
+                continue;
+            };
+            self.block.1 += 1;
+            if self.block.1 == self.connections.len() {
+                self.complete += 1;
+            }
+            play(connection, plane);
+        }
+    }
+
+    /// The blocks, of the `frames` frames rendered since the last call, in which a connection did
+    /// not find its channel.
+    fn missing(&mut self, frames: usize) -> u64 {
+        let complete = std::mem::take(&mut self.complete);
+        self.block = (None, 0);
+        if self.connections.is_empty() {
+            return 0;
+        }
+        frames.div_ceil(self.max_block) as u64 - complete
+    }
+}
+
+/// Writes `values` to channel `channel` of `data`, which has `width` channels, and returns how many
+/// were clipped.
+fn write<F: Float, D: DeviceSample>(
+    values: &[F],
+    data: &mut [D],
+    width: usize,
+    channel: u16,
+) -> u64 {
+    let mut slots = data.iter_mut().skip(usize::from(channel)).step_by(width);
+    let mut clipped = 0;
+    // A chunk at a time: converting one costs a fraction of converting it value by value, which
+    // shows at many channels.
+    for values in values.chunks(CHUNK) {
+        let mut converted = [<D::Tutti as Sample>::SILENCE; CHUNK];
+        let converted = &mut converted[..values.len()];
+        // The two slices are as long as each other, so this does not fail.
+        clipped += tutti_buffers::convert(values, converted).unwrap_or(0);
+        for (&value, slot) in converted.iter().zip(&mut slots) {
+            *slot = D::from_tutti(value);
+        }
+    }
+    clipped
 }
 
 /// The values converted at once.
