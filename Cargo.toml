@@ -12,8 +12,8 @@ repository = "https://github.com/tutti-audio/tutti-cpal"
 [workspace.dependencies]
 # The sibling repositories are git dependencies, pinned by revision, until they are on
 # crates.io. The crates of one repository share one revision.
-tutti-graph = { git = "https://github.com/tutti-audio/tutti-graph", rev = "ae1ee813348b1d41a6a3a3cc9df9932fc9bbf37a", version = "0.1.0" }
-tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "43cc7d3fcd26177f5b376ae9bab1e675204e807b", version = "0.1.0", default-features = false }
+tutti-graph = { git = "https://github.com/tutti-audio/tutti-graph", rev = "31efaabe0594c09961897646f4a9e6f966adb88a", version = "0.1.0" }
+tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "6b2d811f93f0cf020027a64a13b18f3296ab8834", version = "0.1.0", default-features = false }
 # The panic guard of the callback.
 tutti-rt-panic = { git = "https://github.com/tutti-audio/tutti-rt", rev = "ce1b7eaa24a8c130eb4c9379bbd4d802224ac524", version = "0.1.0" }
 # The counts the error callback adds to from any thread.
@@ -29,16 +29,16 @@ bytemuck = { version = "1.16", features = ["derive"] }
 # The `Instant` of a `Status`, which works on the web too.
 web-time = "1.1"
 # The inlet's writer, which an input pushes into.
-tutti-nodes-inlet = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "812f49eda44538687764d3b40e53f153b2cb5939", version = "0.1.0" }
+tutti-nodes-inlet = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "4a2f72a14c0ab0184a44bbc58905db9c8b1c4fa6", version = "0.1.0" }
 # The nodes and units of the examples.
-tutti-nodes-oscillator = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "812f49eda44538687764d3b40e53f153b2cb5939", version = "0.1.0" }
-tutti-nodes-gain = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "812f49eda44538687764d3b40e53f153b2cb5939", version = "0.1.0" }
-tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "3f0f0cfad612f5e1db09e4df6fa074211cdaccb1", version = "0.1.0" }
-tutti-nodes-metronome = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "812f49eda44538687764d3b40e53f153b2cb5939", version = "0.1.0" }
-tutti-timeline = { git = "https://github.com/tutti-audio/tutti-timeline", rev = "40fdd9c1cf61876e7f61b60345c8d7ab1682841f", version = "0.1.0" }
-tutti-tempo = { git = "https://github.com/tutti-audio/tutti-units", rev = "3f0f0cfad612f5e1db09e4df6fa074211cdaccb1", version = "0.1.0" }
-tutti-nodes-tap = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "812f49eda44538687764d3b40e53f153b2cb5939", version = "0.1.0" }
-tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "b82bebd6e12bb772bde67c2d924e3ff60b490a5d", version = "0.1.0" }
+tutti-nodes-oscillator = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "4a2f72a14c0ab0184a44bbc58905db9c8b1c4fa6", version = "0.1.0" }
+tutti-nodes-gain = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "4a2f72a14c0ab0184a44bbc58905db9c8b1c4fa6", version = "0.1.0" }
+tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "07e77f48e05c94cc8afdfb6f98e0539a59d60da0", version = "0.1.0" }
+tutti-nodes-metronome = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "4a2f72a14c0ab0184a44bbc58905db9c8b1c4fa6", version = "0.1.0" }
+tutti-timeline = { git = "https://github.com/tutti-audio/tutti-timeline", rev = "01dd3d3aa06496e620f015b388907f9533997da6", version = "0.1.0" }
+tutti-tempo = { git = "https://github.com/tutti-audio/tutti-units", rev = "07e77f48e05c94cc8afdfb6f98e0539a59d60da0", version = "0.1.0" }
+tutti-nodes-tap = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "4a2f72a14c0ab0184a44bbc58905db9c8b1c4fa6", version = "0.1.0" }
+tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "efefd2a400c66d099d790f75f75e5e2af9c3c00e", version = "0.1.0" }
 # The sound card.
 cpal = { version = "0.18.2", default-features = false }
 # The `Error` derive.
